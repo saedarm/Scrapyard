@@ -1,0 +1,14 @@
+import WebSocket from 'ws';
+import { PRESETS } from '../shared/parts.js';
+const mk = (name) => new Promise(res => { const ws = new WebSocket('ws://localhost:8080'); const st = { ws, snaps: 0, msgs: [] };
+  ws.on('open', () => { ws.send(JSON.stringify({ t: 'join', code: 'TEST', design: { ...PRESETS[2], name } })); res(st); });
+  ws.on('message', d => { const m = JSON.parse(d); st.msgs.push(m.t); if (m.t === 's') { st.snaps++; st.last = m.s; } if (m.t === 'welcome') st.id = m.id; }); });
+const a = await mk('Alice'), b = await mk('Bob');
+await new Promise(r => setTimeout(r, 300));
+a.ws.send(JSON.stringify({ t: 'bots', n: 2 })); a.ws.send(JSON.stringify({ t: 'start' }));
+const iv = setInterval(() => { for (const c of [a, b]) c.ws.send(JSON.stringify({ t: 'input', i: { thr: 1, aimYaw: 0, lmb: true, lift: true } })); }, 33);
+await new Promise(r => setTimeout(r, 5000));
+clearInterval(iv);
+console.log('alice', a.id, 'snaps/5s', a.snaps, 'bob snaps', b.snaps, 'bots', a.last.bots.map(x => x.id + '@' + x.p.map(v => v.toFixed(1)).join(',')).join(' '), 'phase', a.last.ph, 't', a.last.t);
+console.log('msg types', [...new Set(a.msgs)].join(','));
+process.exit(0);

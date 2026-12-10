@@ -1,0 +1,17 @@
+{
+  "name": "scrapyard",
+  "version": "0.1.0",
+  "description": "Robot Arena-style physics robot combat in the browser, with online multiplayer",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/parts-test.js && node test/sim-test.js --quiet && node test/net-test.js"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "three": "0.187.0"
+  }
+}

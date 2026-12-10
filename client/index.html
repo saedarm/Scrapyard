@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scrapyard: Robot Arena</title>
+<meta name="claude:search" content="A 3D robot combat game in the browser, in the style of Robot Arena 2 and BattleBots. Build robots part by part in a Bot Lab by dragging wheels, rotors, hover pads, jets, spinners, hammers, flippers, saws and gadgets onto a chassis, then fight AI robots in a hazard arena with a pit, floor saws, wall hammers and spikes. Robots can drive, hover or fly.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/russo-one@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5/700.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/+esm"
+} }
+</script>
+<style>
+  :root { --steel:#1a1d22; --steel2:#262a31; --edge:#3a4049; --hazard:#f2b705; --hot:#ff5a2a; --cool:#3fb8ff; --text:#e9ecef; --dim:#8c95a1; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#050608; color:var(--text); font-family:'Barlow Condensed', system-ui, sans-serif; font-size:17px; }
+  body.dragging, body.dragging * { cursor:grabbing !important; user-select:none; }
+  canvas#view, canvas#labView { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .screen { position:fixed; inset:0; display:none; }
+  .screen.on { display:flex; }
+  h1, h2, h3, .display { font-family:'Russo One', sans-serif; font-weight:400; letter-spacing:.02em; margin:0; }
+  h3 { font-size:19px; }
+  button { font:inherit; font-weight:700; text-transform:uppercase; letter-spacing:.06em; cursor:pointer; border:0; color:#111; background:var(--hazard); padding:.6em 1.2em; clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%); transition:filter .1s, transform .1s; }
+  button:hover { filter:brightness(1.15); } button:active { transform:translateY(1px); }
+  button.ghost { background:var(--steel2); color:var(--text); }
+  button.danger { color:#ff8a6a; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.sm { padding:.35em .8em; font-size:.85em; }
+  input[type=text], select, textarea { font:inherit; background:#0d0f12; border:1px solid var(--edge); color:var(--text); padding:.45em .6em; width:100%; }
+  input[type=range] { width:100%; accent-color:var(--hazard); }
+  .panel { background:linear-gradient(180deg, rgba(38,42,49,.95), rgba(22,25,30,.95)); border:1px solid var(--edge); box-shadow:0 10px 40px rgba(0,0,0,.5); position:relative; }
+  .panel::before { content:''; position:absolute; left:0; right:0; top:0; height:5px; background:repeating-linear-gradient(-45deg, var(--hazard) 0 10px, #111 10px 20px); }
+  .label { color:var(--dim); text-transform:uppercase; letter-spacing:.12em; font-size:.78em; font-weight:700; margin:.9em 0 .35em; }
+  .dim { color:var(--dim); }
+  .row { display:flex; gap:8px; align-items:center; } .row > * { flex:1; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .card { background:#0f1114; border:1px solid var(--edge); padding:6px; cursor:pointer; text-align:center; font-weight:700; text-transform:uppercase; font-size:.85em; }
+  .card small { display:block; color:var(--dim); font-weight:500; text-transform:none; }
+  .card.sel { border-color:var(--hazard); background:#2a2410; box-shadow:inset 0 0 0 1px var(--hazard); }
+  .swatches { display:flex; gap:5px; flex-wrap:wrap; }
+  .sw { width:24px; height:24px; cursor:pointer; border:2px solid transparent; } .sw.sel { border-color:#fff; }
+  .wbar { height:14px; background:#0d0f12; border:1px solid var(--edge); position:relative; } .wbar i { position:absolute; inset:0 auto 0 0; background:linear-gradient(90deg,#36c46b,#f2b705); }
+  .wbar.over i { background:var(--hot); }
+  .stats2 { display:flex; justify-content:space-between; color:var(--dim); font-size:.9em; margin-top:4px; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:.92em; } .kv span { color:var(--dim); } .kv b { text-align:right; font-weight:600; }
+  .err { color:var(--hot); min-height:1.2em; font-size:.95em; }
+  #loading { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; font-family:'Russo One'; font-size:24px; background:#050608; z-index:9; }
+
+  /* main menu */
+  #menu { justify-content:space-between; pointer-events:none; } #menu > * { pointer-events:auto; }
+  #title { position:absolute; left:50%; top:22px; transform:translateX(-50%); text-align:center; pointer-events:none; }
+  #title h1 { font-size:54px; line-height:1; color:#fff; text-shadow:0 0 30px rgba(255,90,42,.6), 0 3px 0 #000; }
+  #title div { color:var(--hazard); letter-spacing:.4em; font-weight:700; }
+  #garage { width:380px; margin:16px; padding:18px 18px; display:flex; flex-direction:column; max-height:calc(100% - 32px); }
+  #robotList { overflow-y:auto; flex:1; min-height:120px; margin:6px 0; }
+  .rb { display:grid; grid-template-columns:14px 1fr auto; gap:8px; align-items:center; padding:8px 10px; border:1px solid var(--edge); background:#0f1114; margin-bottom:5px; cursor:pointer; }
+  .rb.sel { border-color:var(--hazard); background:#2a2410; }
+  .rb b { font-size:1.05em; } .rb small { color:var(--dim); display:block; } .rb .warn { color:var(--hot); }
+  #play { width:330px; margin:16px; padding:18px 20px; align-self:flex-end; }
+  #bigLab { width:100%; font-size:1.15em; padding:.8em; margin-top:6px; }
+
+  /* lab */
+  #lab { pointer-events:none; } #lab > * { pointer-events:auto; }
+  #labLeft { position:absolute; left:12px; top:12px; bottom:12px; width:300px; padding:14px; display:flex; flex-direction:column; }
+  #labCats { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0; }
+  .tab { background:#0f1114; color:var(--dim); border:1px solid var(--edge); clip-path:none; padding:.3em .6em; font-size:.82em; }
+  .tab.on { color:#111; background:var(--hazard); border-color:var(--hazard); }
+  #labParts { overflow-y:auto; flex:1; display:grid; grid-template-columns:1fr 1fr; gap:6px; align-content:start; }
+  .pcard { background:#0f1114; border:1px solid var(--edge); padding:5px; cursor:grab; user-select:none; touch-action:none; }
+  .pcard:hover { border-color:var(--hazard); }
+  .pcard canvas { width:100%; height:auto; display:block; pointer-events:none; }
+  .pcard b { display:block; font-size:.92em; margin-top:3px; } .pcard small { color:var(--dim); display:block; font-size:.78em; } .pcard i { display:none; }
+  .pcard:hover i { display:block; font-style:normal; color:var(--text); font-size:.78em; margin-top:3px; }
+  #labRight { position:absolute; right:12px; top:12px; bottom:12px; width:320px; padding:14px; overflow-y:auto; }
+  #lWarn div { color:#ffb08a; font-size:.92em; } #lWarn .ok { color:#6be39a; }
+  #labHint { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); background:rgba(10,12,15,.8); padding:6px 14px; color:var(--dim); font-size:.92em; max-width:calc(100% - 680px); text-align:center; pointer-events:none; }
+  #labTop { position:absolute; left:50%; top:12px; transform:translateX(-50%); display:flex; gap:8px; }
+  #lSel h3 { margin-top:4px; }
+  #lButtons { position:sticky; bottom:-14px; margin:14px -14px -14px; padding:12px 14px; background:#1b1e24; border-top:1px solid var(--edge); }
+
+  /* lobby */
+  #lobby { align-items:center; justify-content:center; }
+  #lobby .panel { width:460px; padding:22px; }
+  #lobbyList div { display:flex; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #2a2f36; }
+  #lobbyList .dot { width:14px; height:14px; flex:0 0 14px; }
+
+  /* HUD */
+  #hud { pointer-events:none; }
+  #timer { position:absolute; top:14px; left:50%; transform:translateX(-50%); font-family:'Russo One'; font-size:34px; text-shadow:0 2px 0 #000; }
+  #phase { position:absolute; top:56px; left:50%; transform:translateX(-50%); color:var(--hazard); font-weight:700; letter-spacing:.2em; font-size:.85em; }
+  #roster { position:absolute; top:14px; left:14px; width:230px; }
+  #roster .r { display:grid; grid-template-columns:10px 1fr 42px; gap:6px; align-items:center; background:rgba(10,12,15,.7); padding:4px 7px; margin-bottom:3px; border-left:3px solid transparent; }
+  #roster .r.me { border-left-color:var(--hazard); } #roster .r.ko { opacity:.45; text-decoration:line-through; }
+  #roster .hpb { grid-column:2 / 4; height:4px; background:#222; } #roster .hpb i { display:block; height:100%; background:#36c46b; }
+  #roster .d { text-align:right; color:var(--dim); font-size:.85em; }
+  #status { position:absolute; left:18px; bottom:18px; width:260px; background:rgba(10,12,15,.72); padding:10px 12px; }
+  #status .m { margin-top:6px; font-size:.85em; } #status .m div { height:9px; background:rgba(0,0,0,.6); border:1px solid #333; } #status .m i { display:block; height:100%; }
+  #ctl { position:absolute; bottom:14px; right:18px; color:var(--dim); font-size:.9em; text-align:right; line-height:1.55; }
+  #ctl b { color:var(--text); background:#2a2f36; padding:0 5px; border-radius:2px; }
+  #banner { position:absolute; top:34%; left:0; right:0; text-align:center; font-family:'Russo One'; font-size:64px; color:#fff; text-shadow:0 0 30px rgba(255,90,42,.8), 0 4px 0 #000; opacity:0; transition:opacity .2s; }
+  #banner.on { opacity:1; }
+  #warn { position:absolute; top:58%; left:0; right:0; text-align:center; font-weight:700; font-size:26px; color:var(--hot); text-shadow:0 2px 0 #000; letter-spacing:.06em; }
+  #feed { position:absolute; top:14px; right:18px; text-align:right; font-weight:700; }
+  #feed div { background:rgba(10,12,15,.75); padding:3px 9px; margin-bottom:3px; animation:fade 6s forwards; }
+  @keyframes fade { 0%,80% { opacity:1 } 100% { opacity:0 } }
+  #cross { position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:rgba(255,255,255,.5); }
+  #net { position:absolute; bottom:4px; left:50%; transform:translateX(-50%); color:var(--dim); font-size:.8em; }
+  #clickToPlay { position:absolute; inset:0; display:none; align-items:center; justify-content:center; font-family:'Russo One'; font-size:28px; color:#fff; background:rgba(0,0,0,.35); pointer-events:auto; cursor:pointer; }
+
+  #pause, #results, #modal { align-items:center; justify-content:center; background:rgba(0,0,0,.5); z-index:5; }
+  #pause .panel, #results .panel { width:420px; padding:22px; text-align:center; }
+  #modal .panel { width:520px; padding:22px; }
+  #modal textarea { height:140px; font-family:monospace; font-size:12px; resize:vertical; }
+  #results table { width:100%; border-collapse:collapse; margin:12px 0; text-align:left; }
+  #results td { padding:4px 6px; border-bottom:1px solid #2a2f36; }
+  .opt { display:flex; justify-content:space-between; align-items:center; margin:10px 0; text-align:left; gap:12px; } .opt input[type=checkbox] { width:auto; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="labView" style="display:none"></canvas>
+<div id="loading">LOADING THE ARENA…</div>
+
+<!-- MAIN MENU -->
+<div id="menu" class="screen">
+  <div id="garage" class="panel">
+    <div class="row"><h2>Your robots</h2></div>
+    <div id="robotList"></div>
+    <button id="bigLab">Open Bot Lab</button>
+    <div class="row" style="margin-top:8px">
+      <select id="newFrom"><option value="">+ New robot…</option></select>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="ghost sm" id="btnCopy">Duplicate</button><button class="ghost sm" id="btnShare">Share code</button><button class="ghost sm" id="btnImport">Import</button><button class="ghost sm danger" id="btnDelete">Delete</button>
+    </div>
+  </div>
+  <div id="title"><h1>SCRAPYARD</h1><div>ROBOT ARENA</div></div>
+  <div id="play" class="panel">
+    <h2>Fight</h2>
+    <div class="label">Offline vs house bots</div>
+    <div class="row"><span>Opponents</span><div class="cards" id="nBots" style="grid-template-columns:repeat(5,1fr)"></div></div>
+    <button id="btnOffline" style="width:100%;margin-top:10px">Enter the arena</button>
+    <div class="label" style="margin-top:20px">Online multiplayer</div>
+    <div class="row"><input id="server" type="text" placeholder="server, e.g. scrapyard.fly.dev"></div>
+    <div class="row" style="margin-top:6px"><input id="room" type="text" placeholder="room code" maxlength="8"><button id="btnOnline" class="ghost" style="flex:0 0 auto">Join</button></div>
+    <div class="err" id="netErr"></div>
+  </div>
+</div>
+
+<!-- BOT LAB -->
+<div id="lab" class="screen">
+  <div id="labLeft" class="panel">
+    <h2>Bot Lab</h2>
+    <div class="dim" style="font-size:.9em">Drag a part onto any face of the chassis.</div>
+    <div id="labCats"></div>
+    <div id="labParts"></div>
+  </div>
+  <div id="labTop">
+    <button class="ghost sm" id="lUndo">Undo</button><button class="ghost sm" id="lRedo">Redo</button>
+    <label class="ghost sm" style="background:var(--steel2);padding:.35em .8em;display:flex;gap:6px;align-items:center;font-weight:700;font-size:.85em;text-transform:uppercase"><input type="checkbox" id="lMirror" checked style="width:auto"> Mirror</label>
+    <label class="ghost sm" style="background:var(--steel2);padding:.35em .8em;display:flex;gap:6px;align-items:center;font-weight:700;font-size:.85em;text-transform:uppercase"><input type="checkbox" id="lAnimate" style="width:auto"> Animate</label>
+  </div>
+  <div id="labRight" class="panel">
+    <div class="row"><input id="lName" type="text" maxlength="16"></div>
+    <div class="label">Weight class</div><div id="lClass" class="cards"></div>
+    <div id="lWeight" style="margin-top:8px"></div>
+    <div class="label">Paint</div><div id="lColors" class="swatches"></div>
+    <div class="label">Chassis <span id="lChassisInfo" style="text-transform:none;letter-spacing:0"></span></div>
+    <div class="kv"><span>Width</span><b id="lWv"></b></div><input type="range" id="lW">
+    <div class="kv"><span>Length</span><b id="lLv"></b></div><input type="range" id="lL">
+    <div class="kv"><span>Height</span><b id="lHv"></b></div><input type="range" id="lH">
+    <div class="label">Armor</div><div id="lArmor" class="cards"></div>
+    <div class="label">Selected part</div><div id="lSel"></div>
+    <div class="label">Stats</div><div id="lStats" class="kv"></div>
+    <div id="lWarn" style="margin-top:6px"></div>
+    <div class="label">Controls</div><div id="lKeys" class="kv"></div>
+    <div class="row" id="lButtons"><button class="ghost" id="lTest">Test drive</button><button id="lDone">Save &amp; exit</button></div>
+  </div>
+  <div id="labHint"></div>
+</div>
+
+<!-- LOBBY -->
+<div id="lobby" class="screen">
+  <div class="panel">
+    <h2>Room <span id="lCode" style="color:var(--hazard)"></span></h2>
+    <div class="label">Drivers</div>
+    <div id="lobbyList"></div>
+    <div class="label">House bots filling empty slots</div>
+    <div class="cards" id="lBots" style="grid-template-columns:repeat(6,1fr)"></div>
+    <p id="lHint" class="dim"></p>
+    <div class="row"><button id="lLeave" class="ghost">Leave</button><button id="lStart">Start match</button></div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="screen">
+  <div id="roster"></div>
+  <div id="timer">3:00</div><div id="phase"></div>
+  <div id="feed"></div>
+  <div id="banner"></div>
+  <div id="warn"></div>
+  <div id="cross"></div>
+  <div id="status">
+    <div class="row"><span class="display" id="myName" style="font-size:19px"></span><span id="myParts" class="dim" style="text-align:right"></span></div>
+    <div class="m"><span>CONTROL BOARD</span><div><i id="hpMeter" style="background:#36c46b"></i></div></div>
+    <div class="m"><span>POWER</span><div><i id="enMeter" style="background:#b04ae8"></i></div></div>
+    <div class="m"><span>BOOST</span><div><i id="bMeter" style="background:var(--cool)"></i></div></div>
+  </div>
+  <div id="ctl"></div>
+  <div id="net"></div>
+  <div id="clickToPlay">CLICK TO DRIVE</div>
+</div>
+
+<div id="pause" class="screen">
+  <div class="panel">
+    <h2>Paused</h2>
+    <div class="opt"><span>Mouse steering (robot turns toward the camera)</span><input type="checkbox" id="optMouse"></div>
+    <div class="opt"><span>Mouse sensitivity</span><input type="range" id="optSens" min="0.3" max="3" step="0.1" style="width:140px"></div>
+    <div class="opt"><span>Sound</span><input type="checkbox" id="optSound"></div>
+    <div class="opt"><span>Announcer voice</span><input type="checkbox" id="optVoice"></div>
+    <div class="row" style="margin-top:14px"><button id="pQuit" class="ghost">Quit</button><button id="pResume">Resume</button></div>
+  </div>
+</div>
+
+<div id="results" class="screen">
+  <div class="panel">
+    <div class="label" id="rWhy"></div>
+    <h1 id="rWinner" style="font-size:36px"></h1>
+    <table id="rTable"></table>
+    <div class="row" id="rButtons"><button id="rGarage" class="ghost">Garage</button><button id="rAgain">Rematch</button></div>
+    <p id="rWait" class="dim"></p>
+  </div>
+</div>
+
+<div id="modal" class="screen">
+  <div class="panel">
+    <h2 id="mTitle"></h2>
+    <p class="dim" id="mText"></p>
+    <textarea id="mCode" spellcheck="false"></textarea>
+    <div class="err" id="mErr"></div>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="mClose">Close</button><button id="mOk"></button></div>
+  </div>
+</div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>
