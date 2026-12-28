@@ -77,6 +77,10 @@
   .pcard b { display:block; font-size:.92em; margin-top:3px; } .pcard small { color:var(--dim); display:block; font-size:.78em; } .pcard i { display:none; }
   .pcard:hover i { display:block; font-style:normal; color:var(--text); font-size:.78em; margin-top:3px; }
   #labRight { position:absolute; right:12px; top:12px; bottom:12px; width:320px; padding:14px; overflow-y:auto; }
+  #lOutline { width:100%; height:200px; margin-top:6px; background:#0d0f12; border:1px solid var(--edge); touch-action:none; cursor:crosshair; }
+  #lOutline .grid path { stroke:#262b33; stroke-width:.6; fill:none; } #lOutline .mid { stroke:var(--edge); stroke-dasharray:3 3; stroke-width:.8; }
+  #lOutline polygon { fill:rgba(242,183,5,.18); stroke:var(--hazard); stroke-width:1.6; stroke-linejoin:round; }
+  #lOutline circle { fill:#fff; stroke:#111; cursor:grab; }
   #lWarn div { color:#ffb08a; font-size:.92em; } #lWarn .ok { color:#6be39a; }
   #labHint { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); background:rgba(10,12,15,.8); padding:6px 14px; color:var(--dim); font-size:.92em; max-width:calc(100% - 680px); text-align:center; pointer-events:none; }
   #labTop { position:absolute; left:50%; top:12px; transform:translateX(-50%); display:flex; gap:8px; }
@@ -142,6 +146,8 @@
   <div id="title"><h1>SCRAPYARD</h1><div>ROBOT ARENA</div></div>
   <div id="play" class="panel">
     <h2>Fight</h2>
+    <div class="label">Arena</div>
+    <div class="cards" id="arenas"></div><div class="dim" id="arenaDesc" style="margin-top:4px;font-size:.92em"></div>
     <div class="label">Offline vs house bots</div>
     <div class="row"><span>Opponents</span><div class="cards" id="nBots" style="grid-template-columns:repeat(5,1fr)"></div></div>
     <button id="btnOffline" style="width:100%;margin-top:10px">Enter the arena</button>
@@ -174,6 +180,11 @@
     <div class="kv"><span>Width</span><b id="lWv"></b></div><input type="range" id="lW">
     <div class="kv"><span>Length</span><b id="lLv"></b></div><input type="range" id="lL">
     <div class="kv"><span>Height</span><b id="lHv"></b></div><input type="range" id="lH">
+    <div class="kv"><span>Wedge nose</span><b id="lNosev"></b></div><input type="range" id="lNose" min="0" step="0.05">
+    <div class="label">Outline <span style="text-transform:none;letter-spacing:0">(top view, front is up)</span></div>
+    <div id="lShapes" class="cards"></div>
+    <svg id="lOutline" viewBox="-95 -92 190 184" role="img" aria-label="Chassis outline editor"></svg>
+    <div class="dim" style="font-size:.82em">Drag a corner, or click to add one. A corner pushed inside the outline is removed.</div>
     <div class="label">Armor</div><div id="lArmor" class="cards"></div>
     <div class="label">Selected part</div><div id="lSel"></div>
     <div class="label">Stats</div><div id="lStats" class="kv"></div>
@@ -192,6 +203,8 @@
     <div id="lobbyList"></div>
     <div class="label">House bots filling empty slots</div>
     <div class="cards" id="lBots" style="grid-template-columns:repeat(6,1fr)"></div>
+    <div class="label">Arena</div>
+    <div class="cards" id="lArenas"></div>
     <p id="lHint" class="dim"></p>
     <div class="row"><button id="lLeave" class="ghost">Leave</button><button id="lStart">Start match</button></div>
   </div>

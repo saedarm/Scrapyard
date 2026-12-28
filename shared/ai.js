@@ -1,6 +1,5 @@
 // House-bot brain for any Bot Lab design: chase a target, fire whatever can reach,
-// fly if it has rotors, avoid the pit and spike walls, self-right.
-import { ARENA } from './config.js';
+// fly if it has rotors, avoid the pit, spike walls and open edges, hold the hill, self-right.
 
 export function aiInput(sim, bot, memo = {}) {
   const f = sim.frame(bot);
@@ -27,27 +26,40 @@ export function aiInput(sim, bot, memo = {}) {
   const lv = bot.body.linvel(), speed = Math.hypot(lv.x, lv.z);
   memo.stuck = speed < 0.6 ? (memo.stuck || 0) + 1 : 0;
   if (memo.stuck > 90) { memo.reverse = 50; memo.stuck = 0; }
-  if (memo.reverse > 0) { memo.reverse--; inp.thr = -1; inp.turn = 0.7; return inp; }
+  if (memo.reverse > 0 && (sim.arena.walls || Math.max(Math.abs(p.x), Math.abs(p.z)) < sim.arena.half - 3)) { memo.reverse--; inp.thr = -1; inp.turn = 0.7; return inp; }
 
-  const P = ARENA.pit + 1.5;
-  if (sim.state.pitOpen && !flyer && Math.abs(p.x) < P + 2 && Math.abs(p.z) < P + 2) { const away = Math.atan2(p.x, p.z); gx = p.x + Math.sin(away) * 6; gz = p.z + Math.cos(away) * 6; }
-  if (Math.abs(p.z) > ARENA.half - 3) gz = 0;
+  const { half, pit, walls, hill } = sim.arena, P = pit + 1.5;
+  const d = Math.hypot(tp.x - p.x, tp.z - p.z);
+  if (hill && !flyer) { // take the hill, and only leave it for someone close enough to hit
+    const onHill = Math.max(Math.abs(p.x), Math.abs(p.z)) < hill.half - 0.6;
+    if (!onHill && d > 3.5) { gx = 0; gz = 0; }
+    else if (onHill && d > 5) { gx = p.x + (tp.x - p.x) * 0.01; gz = p.z + (tp.z - p.z) * 0.01; memo.stuck = 0; memo.hold = true; }
+  }
+  if (pit && sim.state.pitOpen && !flyer && Math.abs(p.x) < P + 2 && Math.abs(p.z) < P + 2) { const away = Math.atan2(p.x, p.z); gx = p.x + Math.sin(away) * 6; gz = p.z + Math.cos(away) * 6; }
+  if (sim.arena.spikes && Math.abs(p.z) > half - 3) gz = 0;
+  if (!walls) { // stay on the table, and turn back early when sliding toward an edge
+    const lim = half - 1.6, soon = 0.35;
+    gx = Math.max(-lim, Math.min(lim, gx)); gz = Math.max(-lim, Math.min(lim, gz));
+    if (Math.max(Math.abs(p.x + lv.x * soon), Math.abs(p.z + lv.z * soon)) > half - 1.1) { gx = 0; gz = 0; }
+  }
 
   inp.aimYaw = Math.atan2(gx - p.x, gz - p.z);
   const heading = Math.atan2(f.fwd.x, f.fwd.z);
   const err = Math.abs(wrap(inp.aimYaw - heading));
   inp.thr = err < 1.2 ? 1 : 0.15;
-  const d = Math.hypot(tp.x - p.x, tp.z - p.z);
-  inp.boost = d > 8 && err < 0.3 && (bot.boostE > 0.5 || bot.energy > bot.energyMax * 0.6);
+  if (memo.hold) { inp.thr = 0; memo.hold = false; }
+  if (!walls && err > 0.6 && Math.max(Math.abs(p.x), Math.abs(p.z)) > half - 2.5) inp.thr = 0; // turn first, then drive
+  inp.boost = walls && d > 8 && err < 0.3 && (bot.boostE > 0.5 || bot.energy > bot.energyMax * 0.6);
 
   // weapons: hold spinners always, otherwise fire a key when something on it can reach
   for (const q of bot.parts) {
     if (!q.alive || q.key === 'auto') continue;
     const t = q.t;
     if (q.def.cat === 'weapon') {
-      if (t === 'spinner' || t === 'drum' || t === 'disc') { inp[q.key] = true; if (q.anim < 0.3 && d < 3.5) inp.thr = -0.4; }
+      if (t === 'spinner' || t === 'drum' || t === 'disc') { inp[q.key] = true; if (q.anim < 0.45 && d < 3.8 && sim.arena.walls) inp.thr = -0.5; }
       else if (t === 'saw') inp[q.key] = inp[q.key] || d < 4;
       else if (t === 'crusher') inp[q.key] = inp[q.key] || !!q.grab || !!sim.inZone(bot, q, tgt, f, 1.2);
+      else if (t === 'flipper' || t === 'lifter') inp[q.key] = inp[q.key] || !!sim.inZone(bot, q, tgt, f, 0.6); // wait until the plate is under them
       else inp[q.key] = inp[q.key] || !!sim.inZone(bot, q, tgt, f, 1.25);
     } else if (q.def.cat === 'gadget') {
       const facing = err < 0.35;

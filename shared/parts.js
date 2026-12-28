@@ -2,6 +2,8 @@
 // Shared by the Bot Lab, the simulation (client + server) and validation.
 //
 // design = { name, color, cls, chassis: { w, h, l, armor }, parts: [ { t, face, u, v, rot, s, key } ] }
+//   chassis.shape (optional): half of the top-down outline, [[x, z], ...] with x 0..1 and z -1..1 (1 = the width / length slider).
+//     It is mirrored and made convex. chassis.nose (optional): meters the top front edge is cut back, for a wedge nose.
 //   face: front | back | left | right | top | bottom   (left = +x, right = -x, front = +z)
 //   u, v: position on that face (meters from face center)
 //   rot: 0-3 quarter turns (top/bottom only), s: size 0.7-1.4, key: lmb | rmb | q | e | auto
@@ -47,14 +49,14 @@ export const PARTS = {
   spike:    { cat: 'armor', name: 'Ram Spike',     mass: 4,  hp: 60,  faces: ALL, orient: 'normal', desc: 'Rams with this side hit harder' },
 
   // ---- weapons ----  reach: how far in front of the mount it hits; mode: hold or click
-  spinner:  { cat: 'weapon', name: 'Bar Spinner',     mass: 30, hp: 90, faces: [...SIDES, 'top'], orient: 'yaw', reach: 1.2, dmg: 60, cd: 0.3, mode: 'hold', key: 'lmb', desc: 'Hold to spin up. Mount on top to hit all around' },
-  drum:     { cat: 'weapon', name: 'Drum Spinner',    mass: 28, hp: 90, faces: SIDES, orient: 'yaw', reach: 0.6, dmg: 54, cd: 0.25, mode: 'hold', key: 'lmb', desc: 'Spins up fast, pops robots straight up' },
-  disc:     { cat: 'weapon', name: 'Vertical Disc',   mass: 38, hp: 90, faces: SIDES, orient: 'yaw', reach: 1.0, dmg: 90, cd: 0.5, mode: 'hold', key: 'lmb', desc: 'Slow spin-up, enormous hits that flip robots' },
+  spinner:  { cat: 'weapon', name: 'Bar Spinner',     mass: 30, hp: 90, faces: [...SIDES, 'top'], orient: 'yaw', reach: 1.2, dmg: 100, cd: 0.3, mode: 'hold', key: 'lmb', desc: 'Hold to spin up. On top it becomes a long bar that hits all around' },
+  drum:     { cat: 'weapon', name: 'Drum Spinner',    mass: 28, hp: 90, faces: SIDES, orient: 'yaw', reach: 0.6, dmg: 58, cd: 0.25, mode: 'hold', key: 'lmb', desc: 'Spins up fast, pops robots straight up' },
+  disc:     { cat: 'weapon', name: 'Vertical Disc',   mass: 38, hp: 90, faces: SIDES, orient: 'yaw', reach: 1.0, dmg: 130, cd: 0.5, mode: 'hold', key: 'lmb', desc: 'Slow spin-up, enormous hits that flip robots' },
   saw:      { cat: 'weapon', name: 'Buzz Saw',        mass: 16, hp: 70, faces: [...SIDES, 'top', 'bottom'], orient: 'yaw', reach: 1.1, dmg: 60, cd: 0, mode: 'hold', key: 'lmb', desc: 'Hold. Steady grinding damage per second' },
   hammer:   { cat: 'weapon', name: 'Hammer',          mass: 24, hp: 90, faces: [...SIDES, 'top'], orient: 'yaw', reach: 1.25, dmg: 48, cd: 1.1, mode: 'click', key: 'lmb', desc: 'Click. Overhead smash' },
   axe:      { cat: 'weapon', name: 'Hatchet',         mass: 18, hp: 80, faces: [...SIDES, 'top'], orient: 'yaw', reach: 1.15, dmg: 28, cd: 0.55, mode: 'click', key: 'lmb', desc: 'Click. Quick chops' },
-  flipper:  { cat: 'weapon', name: 'Flipper',         mass: 22, hp: 90, faces: SIDES, orient: 'yaw', reach: 0.95, dmg: 14, cd: 1.8, mode: 'click', key: 'lmb', desc: 'Click. Launches robots into the air. Mount low' },
-  lifter:   { cat: 'weapon', name: 'Forklift',        mass: 20, hp: 90, faces: SIDES, orient: 'yaw', reach: 1.1, dmg: 6, cd: 0.8, mode: 'click', key: 'lmb', desc: 'Click. Tips robots up so you can shove them' },
+  flipper:  { cat: 'weapon', name: 'Flipper',         mass: 22, hp: 90, faces: SIDES, orient: 'yaw', reach: 0.95, dmg: 30, cd: 1.4, mode: 'click', key: 'lmb', desc: 'Click. Slides under robots and launches them. Mount low' },
+  lifter:   { cat: 'weapon', name: 'Forklift',        mass: 20, hp: 90, faces: SIDES, orient: 'yaw', reach: 1.1, dmg: 12, cd: 0.8, mode: 'hold', key: 'lmb', desc: 'Hold to lift, let go to lower. Tips robots up so you can shove them' },
   crusher:  { cat: 'weapon', name: 'Crusher Jaws',    mass: 34, hp: 110, faces: SIDES, orient: 'yaw', reach: 1.0, dmg: 45, cd: 0, mode: 'hold', key: 'lmb', desc: 'Hold. Grabs, carries and crushes' },
   lance:    { cat: 'weapon', name: 'Pneumatic Lance', mass: 14, hp: 70, faces: [...SIDES, 'top'], orient: 'yaw', reach: 2.2, dmg: 34, cd: 1.0, mode: 'click', key: 'lmb', desc: 'Click. Long-reach spike that knocks robots back' },
 
@@ -82,7 +84,7 @@ const BOX = {
   armor: () => [-0.3, -0.2, 0, 0.3, 0.2, 0.06],
   wedge: () => [-0.5, -0.25, 0, 0.5, 0.15, 0.85],
   spike: () => [-0.09, -0.09, 0, 0.09, 0.09, 0.45],
-  spinner: (d, face) => face === 'top' ? [-0.6, 0, -0.6, 0.6, 0.3, 0.6] : [-0.6, -0.1, 0, 0.6, 0.12, 1.45],
+  spinner: (d, face) => face === 'top' ? [-1.0, 0.17, -1.0, 1.0, 0.32, 1.0] : [-0.6, -0.1, 0, 0.6, 0.12, 1.45],
   drum: () => [-0.5, -0.25, 0, 0.5, 0.25, 0.55],
   disc: () => [-0.15, -0.55, 0, 0.15, 0.55, 1.0],
   saw: () => [-0.1, -0.42, 0, 0.1, 0.42, 1.15],
@@ -105,17 +107,122 @@ export const CATEGORIES = [
   ['drive', 'Drive'], ['flight', 'Flight'], ['weapon', 'Weapons'], ['gadget', 'Gadgets'], ['armor', 'Armor'], ['power', 'Power'],
 ];
 
+// ---------------- jointed weapons ----------------
+// These weapons are two pieces: a base bolted to the chassis and a moving body on a motorized joint.
+// All numbers are in the part frame at size 1. Boxes are [cx, cy, cz, hx, hy, hz]; moving boxes are relative to the pivot.
+//   spin:  turns freely about `axis`. vmax rad/s, inertia (kg m2, beefed up so hits feel right), torque limit, r = tip radius
+//   hinge: turns about x between `rest` and `fire` (radians, negative = up), driven by a spring motor (k, c)
+export const JOINTS = {
+  spinner: { kind: 'spin', axis: 'y', dir: 1, vmax: 45, inertia: 14, torque: 480, r: 0.62, pivot: [0, 0.02, 0.85],
+    base: [0, 0.02, 0.35, 0.14, 0.06, 0.33], move: [[0, 0, 0, 0.6, 0.06, 0.13]] },
+  // on top it's a full-body spinner: a long bar with teeth hanging down past the chassis
+  spinner_top: { kind: 'spin', axis: 'y', dir: 1, vmax: 32, inertia: 26, torque: 620, r: 1.15, pivot: [0, 0.24, 0],
+    base: [0, 0.1, 0, 0.12, 0.1, 0.12], move: [[0, 0, 0, 1.12, 0.04, 0.12], [1.1, -0.2, 0, 0.05, 0.2, 0.14], [-1.1, -0.2, 0, 0.05, 0.2, 0.14]] },
+  drum: { kind: 'spin', axis: 'x', dir: -1, vmax: 45, inertia: 7, torque: 330, r: 0.3, pivot: [0, 0, 0.3],
+    base: [0, 0, 0.06, 0.46, 0.09, 0.06], move: [[0, 0, 0, 0.42, 0.24, 0.1], [0, 0, 0, 0.42, 0.1, 0.24]] },
+  disc: { kind: 'spin', axis: 'x', dir: -1, vmax: 42, inertia: 16, torque: 360, r: 0.58, pivot: [0, 0, 0.45],
+    base: [0, 0, 0.12, 0.13, 0.12, 0.12], move: [[0, 0, 0, 0.05, 0.58, 0.14], [0, 0, 0, 0.05, 0.3, 0.38]] },
+  hammer: { kind: 'hinge', rest: -1.2, fire: 0.55, pivot: [0, 0.22, 0], k: 1600, c: 40, kBack: 2200, cBack: 420, hold: 0.45,
+    base: [0, 0.1, 0, 0.15, 0.1, 0.15], move: [[0, -0.1, 1.0, 0.23, 0.17, 0.13], [0, 0, 0.45, 0.05, 0.05, 0.42]], share: [0.85, 0.15] },
+  axe: { kind: 'hinge', rest: -1.2, fire: 0.55, pivot: [0, 0.22, 0], k: 1500, c: 25, kBack: 1600, cBack: 200, hold: 0.26,
+    base: [0, 0.1, 0, 0.15, 0.1, 0.15], move: [[0, -0.12, 0.96, 0.05, 0.26, 0.24], [0, 0, 0.45, 0.05, 0.05, 0.42]], share: [0.8, 0.2] },
+  flipper: { kind: 'hinge', rest: 0.5, fire: -1.0, pivot: [0, 0, 0], k: 60000, c: 900, kBack: 60, cBack: 25, hold: 0.3,
+    base: [0, 0.02, 0.04, 0.25, 0.07, 0.06], plate: [0.5, 0.95, 0.05] },
+  lifter: { kind: 'hinge', rest: 0.5, fire: -0.7, pivot: [0, 0, 0], k: 6500, c: 2200, kBack: 60, cBack: 60, hold: 0,
+    base: [0, 0.02, 0.04, 0.25, 0.07, 0.06], plate: [0.4, 1.08, 0.05] },
+};
+
+export const jointOf = (p) => p.t === 'spinner' && p.face === 'top' ? JOINTS.spinner_top : JOINTS[p.t];
+
 // ---------------- geometry ----------------
+const LIP = 0.08; // height of the blunt front edge of a wedge nose
+
+// Convex hull of 2D points, counter-clockwise.
+function hull2(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list) => {
+    const o = [];
+    for (const q of list) {
+      while (o.length > 1) { const a = o[o.length - 2], b = o[o.length - 1]; if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) > 1e-9) break; o.pop(); }
+      o.push(q);
+    }
+    o.pop(); return o;
+  };
+  return [...half(p), ...half(p.reverse())];
+}
+
+// Top-down outline of the chassis in meters, as [x, z] points.
+export function outline(ch) {
+  const W = ch.w / 2, L = ch.l / 2;
+  if (!ch.shape) return [[W, -L], [W, L], [-W, L], [-W, -L]];
+  return hull2(ch.shape.flatMap(([x, z]) => [[x * W, z * L], [-x * W, z * L]]));
+}
+const edges = (poly) => poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
+
+// Where the outline is crossed at coordinate `t` along axis k (0 = x, 1 = z), on the side `sign`, and which way it faces there.
+function crossing(ch, k, t, sign) {
+  const o = 1 - k; let best = -1e9, n = [0, 0];
+  const poly = outline(ch), lim = Math.max(...poly.map(p => p[k]));
+  t = Math.max(-lim, Math.min(lim, t));
+  for (const [a, b] of edges(poly)) {
+    const lo = Math.min(a[k], b[k]), hi = Math.max(a[k], b[k]);
+    if (hi - lo < 1e-6 || t < lo - 1e-6 || t > hi + 1e-6) continue;
+    const at = sign * (a[o] + (b[o] - a[o]) * (t - a[k]) / (b[k] - a[k]));
+    let nx = b[1] - a[1], nz = -(b[0] - a[0]); const l = Math.hypot(nx, nz); nx /= l; nz /= l;
+    if (nx * (a[0] + b[0]) + nz * (a[1] + b[1]) < 0) { nx = -nx; nz = -nz; }
+    if ([nx, nz][o] * sign < 1e-3) continue;
+    if (at > best + 1e-6) { best = at; n = [nx, nz]; } else if (at > best - 1e-6) n = [n[0] + nx, n[1] + nz]; // on a corner: average
+  }
+  return { at: sign * best, yaw: Math.atan2(n[0], n[1]) };
+}
+const noseCut = (ch, v) => !ch.nose ? 0 : ch.nose * Math.max(0, Math.min(1, (v + ch.h / 2 - LIP) / (ch.h - LIP)));
+
+// Corner points of the chassis solid, [x, y, z]. Used for the collider and the 3D model.
+export function chassisPoints(ch) {
+  const H = ch.h / 2, poly = outline(ch), out = poly.map(([x, z]) => [x, -H, z]);
+  if (!ch.nose) return [...out, ...poly.map(([x, z]) => [x, H, z])];
+  out.push(...poly.map(([x, z]) => [x, -H + LIP, z]), ...topOutline(ch).map(([x, z]) => [x, H, z]));
+  return out;
+}
+export function topOutline(ch) {
+  const poly = outline(ch); if (!ch.nose) return poly;
+  const cut = ch.l / 2 - ch.nose, out = [];
+  for (const [a, b] of edges(poly)) {
+    if (a[1] <= cut) out.push(a);
+    if ((a[1] < cut) !== (b[1] < cut)) out.push([a[0] + (b[0] - a[0]) * (cut - a[1]) / (b[1] - a[1]), cut]);
+  }
+  return out;
+}
+const polyArea = (p) => Math.abs(edges(p).reduce((s, [a, b]) => s + a[0] * b[1] - b[0] * a[1], 0)) / 2;
+
+export const isBox = (ch) => !ch.shape && !ch.nose;
+
 export function faceInfo(ch, face) {
   const W = ch.w / 2, H = ch.h / 2, L = ch.l / 2;
   switch (face) {
-    case 'front': return { n: [0, 0, 1], ur: W, vr: H, yaw0: 0, at: (u, v) => [u, v, L] };
-    case 'back': return { n: [0, 0, -1], ur: W, vr: H, yaw0: Math.PI, at: (u, v) => [-u, v, -L] };
-    case 'left': return { n: [1, 0, 0], ur: L, vr: H, yaw0: Math.PI / 2, at: (u, v) => [W, v, -u] };
-    case 'right': return { n: [-1, 0, 0], ur: L, vr: H, yaw0: -Math.PI / 2, at: (u, v) => [-W, v, u] };
-    case 'top': return { n: [0, 1, 0], ur: W, vr: L, yaw0: 0, at: (u, v) => [u, H, v] };
-    case 'bottom': return { n: [0, -1, 0], ur: W, vr: L, yaw0: 0, at: (u, v) => [u, -H, v] };
+    case 'front': return { n: [0, 0, 1], ur: W, vr: H, yaw: (u) => crossing(ch, 0, u, 1).yaw, at: (u, v) => [u, v, crossing(ch, 0, u, 1).at - noseCut(ch, v)] };
+    case 'back': return { n: [0, 0, -1], ur: W, vr: H, yaw: (u) => crossing(ch, 0, -u, -1).yaw, at: (u, v) => [-u, v, crossing(ch, 0, -u, -1).at] };
+    case 'left': return { n: [1, 0, 0], ur: L, vr: H, yaw: (u) => crossing(ch, 1, -u, 1).yaw, at: (u, v) => [crossing(ch, 1, -u, 1).at, v, -u] };
+    case 'right': return { n: [-1, 0, 0], ur: L, vr: H, yaw: (u) => crossing(ch, 1, u, -1).yaw, at: (u, v) => [crossing(ch, 1, u, -1).at, v, u] };
+    case 'top': return { n: [0, 1, 0], ur: W, vr: L, yaw: () => 0, at: (u, v) => [u, H, v] };
+    case 'bottom': return { n: [0, -1, 0], ur: W, vr: L, yaw: () => 0, at: (u, v) => [u, -H, v] };
   }
+}
+
+// Nearest spot to (u, v) that is actually on the chassis surface.
+export function clampToFace(ch, face, u, v) {
+  const f = faceInfo(ch, face), lim = (x, r) => Math.max(-r, Math.min(r, x));
+  u = lim(u, f.ur); v = lim(v, f.vr);
+  if (isBox(ch)) return [u, v];
+  if (face === 'top' || face === 'bottom') {
+    const z1 = face === 'top' ? ch.l / 2 - (ch.nose || 0) : ch.l / 2;
+    v = Math.min(v, z1); return [lim(u, Math.max(0, crossing(ch, 1, v, 1).at)), v];
+  }
+  if ((face === 'left' || face === 'right') && ch.nose) { // the side gets lower along the nose
+    const z = face === 'left' ? -u : u, into = z - (ch.l / 2 - ch.nose);
+    if (into > 0) v = Math.min(v, ch.h / 2 - (ch.h - LIP) * into / ch.nose);
+  }
+  return [u, v];
 }
 
 // rotation of a part as a 3x3 matrix (columns = part x, y, z axes in robot space)
@@ -128,13 +235,17 @@ export function partFrame(ch, p) {
   const d = PARTS[p.t], f = faceInfo(ch, p.face), s = p.s || 1;
   const pos = f.at(p.u, p.v);
   let m, yaw = 0;
+  if (d.orient === 'wheel' && ch.shape) { // clear the widest bit of chassis the wheel runs along
+    const r = (d.len ? d.len / 2 : d.r) * s, sg = p.face === 'left' ? 1 : -1;
+    for (const z of [-1, -0.5, 0.5, 1]) { const x = crossing(ch, 1, pos[2] + z * r, sg).at; if (x * sg > pos[0] * sg) pos[0] = x; }
+  }
   if (d.orient === 'wheel') { yaw = p.face === 'left' ? 0 : Math.PI; m = rotY(yaw); }
   else if (d.orient === 'normal') {
     if (p.face === 'top') m = [[1, 0, 0], [0, 0, 1], [0, -1, 0]];        // +z -> +y
     else if (p.face === 'bottom') m = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]; // +z -> -y
-    else { yaw = f.yaw0; m = rotY(yaw); }
+    else { yaw = f.yaw(p.u); m = rotY(yaw); }
   } else {
-    yaw = f.yaw0 + ((p.face === 'top' || p.face === 'bottom') ? (p.rot || 0) * Math.PI / 2 : 0);
+    yaw = f.yaw(p.u) + ((p.face === 'top' || p.face === 'bottom') ? (p.rot || 0) * Math.PI / 2 : 0);
     m = rotY(yaw);
   }
   const b = BOX[p.t](d, p.face).map(x => x * s);
@@ -151,7 +262,7 @@ export function partFrame(ch, p) {
   }
   const aim = [Math.sin(yaw), 0, Math.cos(yaw)];
   const center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-  return { pos: origin, m, yaw, aim, n: f.n, lo, hi, center, s };
+  return { pos: origin, m, yaw, aim, n: f.n, lo, hi, center, box: b, s };
 }
 
 export function overlaps(ch, parts, i, candidate = parts[i]) {
@@ -174,7 +285,8 @@ export function isSelfMirror(p) { return p.face !== 'left' && p.face !== 'right'
 
 // ---------------- stats ----------------
 export function chassisMass(ch) {
-  const area = 2 * (ch.w * ch.h + ch.w * ch.l + ch.h * ch.l);
+  const poly = outline(ch), around = edges(poly).reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+  const area = around * ch.h + polyArea(poly) + polyArea(topOutline(ch));
   return { mass: Math.round(area * ARMOR[ch.armor].density + 10), hp: Math.round(120 + area * 15), area };
 }
 export const partMass = (p) => PARTS[p.t].mass * (p.s || 1) ** 2;
@@ -210,6 +322,22 @@ export function designStats(d) {
 
 // ---------------- validation ----------------
 const clampN = (x, a, b, d) => { x = Number(x); return Number.isFinite(x) ? Math.max(a, Math.min(b, x)) : d; };
+// Clean up a drawn outline. Returns undefined for a plain box or anything unusable.
+export function sanitizeShape(shape) {
+  if (!Array.isArray(shape)) return undefined;
+  let pts = shape.slice(0, 10).filter(p => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1]))
+    .map(([x, z]) => [clampN(x, 0, 1, 0), clampN(z, -1, 1, 0)]);
+  if (pts.length < 2) return undefined;
+  const mx = Math.max(...pts.map(p => p[0])), z0 = Math.min(...pts.map(p => p[1])), z1 = Math.max(...pts.map(p => p[1]));
+  if (mx < 0.1 || z1 - z0 < 0.1) return undefined;
+  // stretch to fill the width and length sliders, then keep only the points on the convex outline
+  const r = (x) => Math.round(x * 1000) / 1000;
+  pts = pts.map(([x, z]) => [r(x / mx), r((z - z0) / (z1 - z0) * 2 - 1)]);
+  pts = hull2(pts.flatMap(([x, z]) => [[x, z], [-x, z]])).filter(p => p[0] >= 0).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const box = pts.some(p => p[0] === 1 && p[1] === 1) && pts.some(p => p[0] === 1 && p[1] === -1);
+  return box ? undefined : pts;
+}
+
 export function sanitizeDesign(d) {
   if (!d || typeof d !== 'object') return null;
   const ch = d.chassis || {};
@@ -223,11 +351,14 @@ export function sanitizeDesign(d) {
     },
     parts: [],
   };
+  const shape = sanitizeShape(ch.shape), nose = clampN(ch.nose, 0, out.chassis.l * 0.5, 0);
+  if (shape) out.chassis.shape = shape;
+  if (nose >= 0.05) out.chassis.nose = nose;
   for (const p of (Array.isArray(d.parts) ? d.parts : []).slice(0, 40)) {
     const def = PARTS[p && p.t]; if (!def || !def.faces.includes(p.face)) continue;
-    const f = faceInfo(out.chassis, p.face);
+    const [u, v] = clampToFace(out.chassis, p.face, clampN(p.u, -9, 9, 0), clampN(p.v, -9, 9, 0));
     out.parts.push({
-      t: p.t, face: p.face, u: clampN(p.u, -f.ur, f.ur, 0), v: clampN(p.v, -f.vr, f.vr, 0),
+      t: p.t, face: p.face, u, v,
       rot: (p.rot | 0) & 3, s: clampN(p.s, 0.7, 1.4, 1), key: KEYS[p.key] ? p.key : (def.key || 'auto'),
     });
   }
@@ -267,4 +398,6 @@ export const PRESETS = [
     parts: [...pairWheels('wheel_m', 0.45, [-0.5, 0.5]), P('spinner', 'top', 0, 0, { s: 1.3 }), P('wedge', 'front', 0, -0.1)] },
   { name: 'Firestarter', color: '#ff6a00', cls: 'middle', chassis: { w: 1.8, h: 0.5, l: 2.2, armor: 'titanium' },
     parts: [...pairWheels('wheel_k', 0.5, [-0.65, 0.65]), P('flame', 'top', -0.45, 0.35), P('flame', 'top', 0.45, 0.35), P('battery', 'top', 0, -0.25), P('oil', 'back', 0, 0), P('wedge', 'front', 0, -0.1)] },
+  { name: 'Doorstop', color: '#2ad6d0', cls: 'middle', chassis: { w: 1.7, h: 0.5, l: 2.2, armor: 'titanium', shape: [[1, -1], [1, 0.2], [0.65, 1]], nose: 0.7 },
+    parts: [...pairWheels('wheel_m', 0.5, [-0.6, 0.65], 1, 0.14), P('disc', 'back', 0, 0.05), P('axe', 'top', 0, -0.1, { key: 'rmb' })] },
 ].map(sanitizeDesign);

@@ -5,11 +5,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ARENA } from '../shared/config.js';
+import { ARENAS } from '../shared/config.js';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { buildRobot, animateRobot, demoState, sawGeometry } from './models.js';
-import { SAWS, HAMMERS } from '../shared/sim.js';
 
-const H = ARENA.half, P = ARENA.pit;
+const HALL = 20; // the building around the arena is always this size
 
 export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -45,81 +45,120 @@ export function createRenderer(canvas) {
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
   scene.add(sun);
   const rimColors = [0xff5a2a, 0x2a9bff, 0xff5a2a, 0x2a9bff];
-  [[-H, -H], [H, -H], [H, H], [-H, H]].forEach(([x, z], i) => {
+  [[-HALL, -HALL], [HALL, -HALL], [HALL, HALL], [-HALL, HALL]].forEach(([x, z], i) => {
     const l = new THREE.PointLight(rimColors[i], 60, 32, 1.8); l.position.set(x * 0.9, 7, z * 0.9); scene.add(l);
   });
 
   // ---------- arena ----------
-  const arena = new THREE.Group(); scene.add(arena);
-  const floorTex = plateTexture();
-  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(8, 8);
-  floorTex.colorSpace = THREE.SRGBColorSpace; floorTex.anisotropy = 8;
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, metalness: 0.75, roughness: 0.42, color: 0x9aa0a8 });
-  // floor with a square hole for the pit
-  const shape = new THREE.Shape([new THREE.Vector2(-H, -H), new THREE.Vector2(H, -H), new THREE.Vector2(H, H), new THREE.Vector2(-H, H)]);
-  shape.holes.push(new THREE.Path([new THREE.Vector2(-P, -P), new THREE.Vector2(-P, P), new THREE.Vector2(P, P), new THREE.Vector2(P, -P)]));
-  const floorGeo = new THREE.ShapeGeometry(shape); floorGeo.rotateX(-Math.PI / 2);
-  // planar UVs
-  const uv = floorGeo.attributes.uv, pos = floorGeo.attributes.position;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (2 * H) + 0.5, pos.getZ(i) / (2 * H) + 0.5);
-  const floor = new THREE.Mesh(floorGeo, floorMat); floor.receiveShadow = true; arena.add(floor);
   // outside floor (stands area)
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x0c0d11, roughness: 0.9 }));
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.02; outer.receiveShadow = true; scene.add(outer);
 
-  // pit: glowing interior + sliding doors
-  const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x1a0d08, emissive: 0xff3300, emissiveIntensity: 0.0, roughness: 0.8, side: THREE.BackSide });
-  const pitBox = new THREE.Mesh(new THREE.BoxGeometry(P * 2, 8, P * 2), pitWallMat); pitBox.position.y = -4; arena.add(pitBox);
-  const pitLight = new THREE.PointLight(0xff4400, 0, 14, 2); pitLight.position.set(0, -2, 0); arena.add(pitLight);
   const stripe = stripeTexture(); stripe.colorSpace = THREE.SRGBColorSpace;
-  const doorMat = new THREE.MeshStandardMaterial({ map: stripe, color: 0x777777, metalness: 0.5, roughness: 0.5 });
-  const doors = [-1, 1].map(s => { const d = new THREE.Mesh(new THREE.BoxGeometry(P, 0.12, P * 2), doorMat); d.position.set(s * P / 2, -0.06, 0); d.receiveShadow = true; arena.add(d); return d; });
-  // hazard border ring around pit
-  const ring = new THREE.Mesh(new THREE.RingGeometry(P * 1.414, P * 1.414 + 0.35, 4, 1, Math.PI / 4), new THREE.MeshStandardMaterial({ color: 0xffb000, emissive: 0xff8800, emissiveIntensity: 0.25 }));
-  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; arena.add(ring);
+  const floorTex = plateTexture();
+  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(8, 8);
+  floorTex.colorSpace = THREE.SRGBColorSpace; floorTex.anisotropy = 8;
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, metalness: 0.75, roughness: 0.42, color: 0x9aa0a8 });
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+  function buildArena(cfg) {
+    const H = cfg.half, P = cfg.pit, arena = new THREE.Group();
+    // floor with a square hole for the pit
+    const shape = new THREE.Shape([new THREE.Vector2(-H, -H), new THREE.Vector2(H, -H), new THREE.Vector2(H, H), new THREE.Vector2(-H, H)]);
+    if (P) shape.holes.push(new THREE.Path([new THREE.Vector2(-P, -P), new THREE.Vector2(-P, P), new THREE.Vector2(P, P), new THREE.Vector2(P, -P)]));
+    const floorGeo = new THREE.ShapeGeometry(shape); floorGeo.rotateX(-Math.PI / 2);
+    // planar UVs
+    const uv = floorGeo.attributes.uv, pos = floorGeo.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (2 * H) + 0.5, pos.getZ(i) / (2 * H) + 0.5);
+    const floor = new THREE.Mesh(floorGeo, floorMat); floor.receiveShadow = true; arena.add(floor);
+    let pit = null;
+    if (P) {
+      // pit: glowing interior + sliding doors
+      const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x1a0d08, emissive: 0xff3300, emissiveIntensity: 0.0, roughness: 0.8, side: THREE.BackSide });
+      const pitBox = new THREE.Mesh(new THREE.BoxGeometry(P * 2, 8, P * 2), pitWallMat); pitBox.position.y = -4; arena.add(pitBox);
+      const pitLight = new THREE.PointLight(0xff4400, 0, 14, 2); pitLight.position.set(0, -2, 0); arena.add(pitLight);
+      const doorMat = new THREE.MeshStandardMaterial({ map: stripe, color: 0x777777, metalness: 0.5, roughness: 0.5 });
+      const doors = [-1, 1].map(s => { const d = new THREE.Mesh(new THREE.BoxGeometry(P, 0.12, P * 2), doorMat); d.position.set(s * P / 2, -0.06, 0); d.receiveShadow = true; arena.add(d); return d; });
+      // hazard border ring around pit
+      const ring = new THREE.Mesh(new THREE.RingGeometry(P * 1.414, P * 1.414 + 0.35, 4, 1, Math.PI / 4), new THREE.MeshStandardMaterial({ color: 0xffb000, emissive: 0xff8800, emissiveIntensity: 0.25 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; arena.add(ring);
+      pit = { doors, pitWallMat, pitLight };
+    }
+    // walls: steel kick-plate with stripe + glass above
+    const wallMat = new THREE.MeshStandardMaterial({ map: stripe, metalness: 0.6, roughness: 0.45 });
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x99ccff, metalness: 0, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.12, side: THREE.DoubleSide });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.9, roughness: 0.35 });
+    if (cfg.walls) for (const [x, z, ry] of [[0, -H, 0], [0, H, 0], [-H, 0, Math.PI / 2], [H, 0, Math.PI / 2]]) {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; arena.add(g);
+      const w = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 1, 1.2, 0.5), wallMat); w.position.y = 0.6; w.castShadow = w.receiveShadow = true; g.add(w);
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(2 * H, 6), glassMat); gl.position.y = 4.2; g.add(gl);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 1, 0.25, 0.3), frameMat); rail.position.y = 7.2; g.add(rail);
+      for (let i = -4; i <= 4; i++) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, 6.2, 0.3), frameMat); post.position.set(i * H / 4, 4.2, 0); post.castShadow = true; g.add(post); }
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(2 * H, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: 0x55ccff })); strip.position.set(0, 1.25, 0); g.add(strip);
+    }
+    // tabletop: a thick slab with a lit edge, hanging over nothing
+    if (!cfg.walls) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(2 * H, 1, 2 * H), frameMat); slab.position.y = -0.51; arena.add(slab);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.5, 9, 24), frameMat); leg.position.y = -5.4; arena.add(leg);
+      const edgeMat = new THREE.MeshBasicMaterial({ color: 0xff5a2a });
+      for (const [x, z, ry] of [[0, -H, 0], [0, H, 0], [-H, 0, Math.PI / 2], [H, 0, Math.PI / 2]]) {
+        const e = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 0.1, 0.1, 0.1), edgeMat); e.position.set(x, -0.06, z); e.rotation.y = ry; arena.add(e);
+        const st = new THREE.Mesh(new THREE.PlaneGeometry(2 * H, 0.9), new THREE.MeshStandardMaterial({ map: stripe, metalness: 0.4, roughness: 0.6 }));
+        st.rotation.set(-Math.PI / 2, 0, ry); st.position.set(x - Math.sign(x) * 0.45, 0.008, z - Math.sign(z) * 0.45); arena.add(st);
+      }
+    }
+    // king of the hill: ramped platform that takes the leader's color
+    let hill = null;
+    if (cfg.hill) {
+      const { half: a, h, ramp } = cfg.hill, pts = [];
+      for (const x of [-1, 1]) for (const z of [-1, 1]) pts.push(new THREE.Vector3(x * a, h, z * a), new THREE.Vector3(x * (a + ramp), 0, z * (a + ramp)));
+      const m = new THREE.Mesh(new ConvexGeometry(pts), new THREE.MeshStandardMaterial({ color: 0x5d636c, metalness: 0.7, roughness: 0.5 })); m.receiveShadow = true; arena.add(m);
+      const glow = new THREE.MeshBasicMaterial({ color: 0xf2b705 });
+      const ringT = new THREE.Mesh(new THREE.RingGeometry(a * 1.414 - 0.22, a * 1.414 - 0.05, 4, 1, Math.PI / 4), glow); ringT.rotation.x = -Math.PI / 2; ringT.position.y = h + 0.012; arena.add(ringT);
+      hill = { glow };
+    }
+    if (cfg.spikes) {
+      // spike strips (north/south)
+      const spikeGeo = new THREE.ConeGeometry(0.16, 0.7, 6); spikeGeo.rotateX(Math.PI / 2);
+      const spikes = new THREE.InstancedMesh(spikeGeo, new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 1, roughness: 0.25 }), 2 * 2 * 38);
+      let si = 0;
+      for (const s of [-1, 1]) for (let row = 0; row < 2; row++) for (let i = 0; i < 38; i++) {
+        q.setFromEuler(new THREE.Euler(0, s > 0 ? Math.PI : 0, 0));
+        m4.compose(new THREE.Vector3(-H + 1 + i * (2 * H - 2) / 37, 0.3 + row * 0.5, s * (H - 0.55)), q, new THREE.Vector3(1, 1, 1));
+        spikes.setMatrixAt(si++, m4);
+      }
+      spikes.castShadow = true; arena.add(spikes);
+    }
+    // floor saws
+    const sawMat = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 1, roughness: 0.2 });
+    const saws = cfg.saws.map(([x, z]) => {
+      const g = new THREE.Group(); g.position.set(x, -1, z);
+      const disc = new THREE.Mesh(sawGeometry(1.0, 24), sawMat); disc.rotation.x = Math.PI / 2; disc.castShadow = true; g.add(disc);
+      const slot = new THREE.Mesh(new THREE.CircleGeometry(1.25, 32), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff2200, emissiveIntensity: 0.3 }));
+      slot.rotation.x = -Math.PI / 2; slot.position.set(x, 0.012, z); arena.add(slot);
+      arena.add(g); return { g, disc, slot };
+    });
+    // wall hammers
+    const hammers = cfg.hammers.map((h) => {
+      const pivot = new THREE.Group(); pivot.position.set(Math.sign(h.x) * (H - 0.3), 2.6, h.z); arena.add(pivot);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.3, 0.3), frameMat); arm.position.x = -Math.sign(h.x) * 1.25; pivot.add(arm);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 1.8), new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.9, roughness: 0.3 }));
+      head.position.x = -Math.sign(h.x) * 2.4; head.castShadow = true; pivot.add(head);
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3), new THREE.MeshStandardMaterial({ map: stripe, transparent: true, opacity: 0.55 }));
+      pad.rotation.x = -Math.PI / 2; pad.position.set(h.x, 0.013, h.z); arena.add(pad);
+      return { pivot, side: Math.sign(h.x) };
+    });
 
-  // walls: steel kick-plate with stripe + glass above
-  const wallMat = new THREE.MeshStandardMaterial({ map: stripe, metalness: 0.6, roughness: 0.45 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x99ccff, metalness: 0, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.12, side: THREE.DoubleSide });
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.9, roughness: 0.35 });
-  for (const [x, z, ry] of [[0, -H, 0], [0, H, 0], [-H, 0, Math.PI / 2], [H, 0, Math.PI / 2]]) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; arena.add(g);
-    const w = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 1, 1.2, 0.5), wallMat); w.position.y = 0.6; w.castShadow = w.receiveShadow = true; g.add(w);
-    const gl = new THREE.Mesh(new THREE.PlaneGeometry(2 * H, 6), glassMat); gl.position.y = 4.2; g.add(gl);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 1, 0.25, 0.3), frameMat); rail.position.y = 7.2; g.add(rail);
-    for (let i = -4; i <= 4; i++) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, 6.2, 0.3), frameMat); post.position.set(i * H / 4, 4.2, 0); post.castShadow = true; g.add(post); }
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(2 * H, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: 0x55ccff })); strip.position.set(0, 1.25, 0); g.add(strip);
+    return { cfg, arena, pit, saws, hammers, hill };
   }
-  // spike strips (north/south)
-  const spikeGeo = new THREE.ConeGeometry(0.16, 0.7, 6); spikeGeo.rotateX(Math.PI / 2);
-  const spikes = new THREE.InstancedMesh(spikeGeo, new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 1, roughness: 0.25 }), 2 * 2 * 38);
-  let si = 0; const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
-  for (const s of [-1, 1]) for (let row = 0; row < 2; row++) for (let i = 0; i < 38; i++) {
-    q.setFromEuler(new THREE.Euler(0, s > 0 ? Math.PI : 0, 0));
-    m4.compose(new THREE.Vector3(-H + 1 + i * (2 * H - 2) / 37, 0.3 + row * 0.5, s * (H - 0.55)), q, new THREE.Vector3(1, 1, 1));
-    spikes.setMatrixAt(si++, m4);
-  }
-  spikes.castShadow = true; arena.add(spikes);
 
-  // floor saws
-  const sawMat = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 1, roughness: 0.2 });
-  const saws = SAWS.map(([x, z]) => {
-    const g = new THREE.Group(); g.position.set(x, -1, z);
-    const disc = new THREE.Mesh(sawGeometry(1.0, 24), sawMat); disc.rotation.x = Math.PI / 2; disc.castShadow = true; g.add(disc);
-    const slot = new THREE.Mesh(new THREE.CircleGeometry(1.25, 32), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff2200, emissiveIntensity: 0.3 }));
-    slot.rotation.x = -Math.PI / 2; slot.position.set(x, 0.012, z); arena.add(slot);
-    arena.add(g); return { g, disc, slot };
-  });
-  // wall hammers
-  const hammers = HAMMERS.map((h) => {
-    const pivot = new THREE.Group(); pivot.position.set(Math.sign(h.x) * (H - 0.3), 2.6, h.z); arena.add(pivot);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.3, 0.3), frameMat); arm.position.x = -Math.sign(h.x) * 1.25; pivot.add(arm);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 1.8), new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.9, roughness: 0.3 }));
-    head.position.x = -Math.sign(h.x) * 2.4; head.castShadow = true; pivot.add(head);
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3), new THREE.MeshStandardMaterial({ map: stripe, transparent: true, opacity: 0.55 }));
-    pad.rotation.x = -Math.PI / 2; pad.position.set(h.x, 0.013, h.z); arena.add(pad);
-    return { pivot, side: Math.sign(h.x) };
-  });
+  let A = null;
+  function setArena(id) {
+    const cfg = ARENAS[id] || ARENAS.scrapyard; if (A?.cfg === cfg) return;
+    if (A) { scene.remove(A.arena); A.arena.traverse(o => o.geometry?.dispose()); }
+    A = buildArena(cfg); scene.add(A.arena);
+    outer.position.y = cfg.walls ? -0.02 : -9;
+  }
+  setArena('scrapyard');
 
   // crowd + stands (instanced)
   const crowdN = 900;
@@ -127,8 +166,8 @@ export function createRenderer(canvas) {
   const crowdBase = [];
   for (let i = 0; i < crowdN; i++) {
     const side = i % 4, row = Math.floor(i / 4) % 6, k = Math.floor(i / 24);
-    const along = -H - 2 + (k / (crowdN / 24)) * (2 * H + 4) + Math.random() * 0.4;
-    const dist = H + 3.5 + row * 1.4, y = 1 + row * 0.9;
+    const along = -HALL - 2 + (k / (crowdN / 24)) * (2 * HALL + 4) + Math.random() * 0.4;
+    const dist = HALL + 3.5 + row * 1.4, y = 1 + row * 0.9;
     const p = side === 0 ? [along, y, -dist] : side === 1 ? [along, y, dist] : side === 2 ? [-dist, y, along] : [dist, y, along];
     crowdBase.push(p);
     m4.makeTranslation(p[0], p[1], p[2]); crowd.setMatrixAt(i, m4);
@@ -138,8 +177,8 @@ export function createRenderer(canvas) {
   const stands = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.85 });
   for (const [x, z, ry] of [[0, -1, 0], [0, 1, 0], [-1, 0, 1], [1, 0, 1]]) {
     for (let row = 0; row < 6; row++) {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 8, 0.9 * (row + 1), 1.4), stands);
-      const d = H + 3.5 + row * 1.4; s.position.set(x * d, 0.45 * (row + 1) - 0.1, z * d); s.rotation.y = ry * Math.PI / 2; s.receiveShadow = true; scene.add(s);
+      const s = new THREE.Mesh(new THREE.BoxGeometry(2 * HALL + 8, 0.9 * (row + 1), 1.4), stands);
+      const d = HALL + 3.5 + row * 1.4; s.position.set(x * d, 0.45 * (row + 1) - 0.1, z * d); s.rotation.y = ry * Math.PI / 2; s.receiveShadow = true; scene.add(s);
     }
   }
   // overhead truss lights (emissive, bloom)
@@ -213,12 +252,16 @@ export function createRenderer(canvas) {
     cam.t += dt;
     if (snap) {
       // hazards
-      doors[0].position.x = THREE.MathUtils.lerp(doors[0].position.x, snap.pit ? -P * 1.5 : -P / 2, 0.05);
-      doors[1].position.x = THREE.MathUtils.lerp(doors[1].position.x, snap.pit ? P * 1.5 : P / 2, 0.05);
-      doors.forEach(d => d.position.y = snap.pit ? -0.3 : -0.06);
-      pitWallMat.emissiveIntensity = snap.pit ? 0.6 + Math.sin(cam.t * 4) * 0.15 : 0; pitLight.intensity = snap.pit ? 40 : 0;
-      saws.forEach((s, i) => { s.g.position.y = -0.9 + snap.saw[i] * 1.25; s.disc.rotation.z += dt * 30 * snap.saw[i]; s.slot.material.emissiveIntensity = 0.2 + snap.saw[i] * 1.5; });
-      hammers.forEach((h, i) => { h.pivot.rotation.z = h.side * (-0.15 + snap.ham[i] * 1.3) * -1; });
+      if (A.pit) {
+        const { doors, pitWallMat, pitLight } = A.pit, P = A.cfg.pit;
+        doors[0].position.x = THREE.MathUtils.lerp(doors[0].position.x, snap.pit ? -P * 1.5 : -P / 2, 0.05);
+        doors[1].position.x = THREE.MathUtils.lerp(doors[1].position.x, snap.pit ? P * 1.5 : P / 2, 0.05);
+        doors.forEach(d => d.position.y = snap.pit ? -0.3 : -0.06);
+        pitWallMat.emissiveIntensity = snap.pit ? 0.6 + Math.sin(cam.t * 4) * 0.15 : 0; pitLight.intensity = snap.pit ? 40 : 0;
+      }
+      if (A.hill) { const k = snap.king && botViews.get(snap.king); A.hill.glow.color.setHex(k ? k.color : 0xf2b705).multiplyScalar(k ? 1.6 + Math.sin(cam.t * 6) * 0.4 : 0.8); }
+      A.saws.forEach((s, i) => { s.g.position.y = -0.9 + snap.saw[i] * 1.25; s.disc.rotation.z += dt * 30 * snap.saw[i]; s.slot.material.emissiveIntensity = 0.2 + snap.saw[i] * 1.5; });
+      A.hammers.forEach((h, i) => { h.pivot.rotation.z = h.side * (-0.15 + snap.ham[i] * 1.3) * -1; });
 
       for (const b of snap.bots) {
         const v = botViews.get(b.id); if (!v) continue;
@@ -308,7 +351,7 @@ export function createRenderer(canvas) {
       const want = new THREE.Vector3(cam.focus.x - Math.sin(cam.yaw) * cam.dist * cp, cam.focus.y + Math.sin(cam.pitch) * cam.dist, cam.focus.z - Math.cos(cam.yaw) * cam.dist * cp);
       want.y = Math.max(0.6, want.y);
       // keep camera inside the glass box
-      want.x = THREE.MathUtils.clamp(want.x, -H + 0.8, H - 0.8); want.z = THREE.MathUtils.clamp(want.z, -H + 0.8, H - 0.8);
+      want.x = THREE.MathUtils.clamp(want.x, -HALL + 0.8, HALL - 0.8); want.z = THREE.MathUtils.clamp(want.z, -HALL + 0.8, HALL - 0.8);
       camera.position.copy(want);
       camera.lookAt(cam.focus.x, cam.focus.y + 0.4, cam.focus.z);
     }
@@ -335,7 +378,7 @@ export function createRenderer(canvas) {
 
   function render() { composer.render(); }
 
-  return { renderer, scene, camera, cam, setRoster, update, updateCamera, render, showroom, animateShowroom, botViews, fx, bloom };
+  return { renderer, scene, camera, cam, setRoster, setArena, update, updateCamera, render, showroom, animateShowroom, botViews, fx, bloom };
 }
 
 // ================= procedural textures & geometry =================

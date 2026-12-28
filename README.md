@@ -1,6 +1,6 @@
 # Scrapyard: Robot Arena
 
-A browser remake of Robot Arena 2. Build robots part by part in the Bot Lab, then fight house bots offline or friends online in a hazard arena. Three.js for graphics, Rapier for physics, and the same simulation code runs in the browser and on a Node server.
+A browser remake of Robot Arena 2. Build robots part by part in the Bot Lab, then fight house bots offline or friends online in three arenas. Three.js for graphics, Rapier for physics, and the same simulation code runs in the browser and on a Node server.
 
 ## Run it
 
@@ -19,7 +19,7 @@ Offline mode needs no server. The page runs the whole match in the browser.
 
 ## The Bot Lab
 
-Your robots live in a library on the main menu. Pick one and hit **Open Bot Lab**, or start a new one from a blank chassis or any of the 10 templates.
+Your robots live in a library on the main menu. Pick one and hit **Open Bot Lab**, or start a new one from a blank chassis or any of the 11 templates.
 
 **Building:**
 
@@ -28,6 +28,8 @@ Your robots live in a library on the main menu. Pick one and hit **Open Bot Lab*
 - **Click** a part to select it. **Drag** it to move it. **R** rotates top-mounted parts, **Del** deletes, **Ctrl+Z / Ctrl+Y** undo and redo.
 - **Selected part panel:** size (70% to 140%; bigger means heavier, tougher and harder-hitting) and which key fires it.
 - **Chassis:** width, length and height sliders, armor type (aluminum, titanium, steel) and weight class (light 150 kg, middle 250 kg, heavy 350 kg). Changing the chassis keeps your parts.
+- **Outline:** pick a shape (arrow, hex, taper, fantail, dart) or draw your own in the top-view editor. Drag a corner to move it, click to add one, push it inside the outline to remove it. Left and right always match, and dents get smoothed out because the physics needs a convex shape. Parts on an angled side point straight out from it.
+- **Wedge nose:** slopes the top of the front end back.
 - **Stats** update live: weight against the class limit, top speed, armor, power, rotor and hover lift. Warnings tell you if the robot can't move, can't fly, only drives on one side, or is overweight.
 - **Test drive** drops you into the arena alone to try it. Esc brings you back to the lab.
 - **Share code** gives you a text code for the robot. A friend pastes it into **Import**.
@@ -38,7 +40,7 @@ Your robots live in a library on the main menu. Pick one and hit **Open Bot Lab*
 |---|---|
 | Drive | Small, standard, big and spiked wheels; tank treads; hover pads |
 | Flight | Rotors (75 kg lift each, Space to climb), jet thrusters (Shift, push away from the nozzle) |
-| Weapons | Bar spinner (top-mount it to hit all around), drum, vertical disc, buzz saw, hammer, hatchet, flipper, forklift, crusher jaws, pneumatic lance |
+| Weapons | Bar spinner (top-mount it and it becomes a long bar that hits all around), drum, vertical disc, buzz saw, hammer, hatchet, flipper, forklift, crusher jaws, pneumatic lance |
 | Gadgets | Flamethrower, tesla coil, bolt launcher, electromagnet (turrets that aim where you look), top flail, oil dumper, mine dropper |
 | Armor | Armor plates, wedge plates, ram spikes |
 | Power | Batteries (more energy for gadgets, rotors, hover pads and jets) |
@@ -50,6 +52,8 @@ Your robots live in a library on the main menu. Pick one and hit **Open Bot Lab*
 - **Rotors:** only lift what their capacity allows. Their position decides how the robot balances in the air.
 - **Hover pads:** you need three or more to float.
 - **Jet thrusters:** push opposite to where the nozzle points. On the back they push you forward; on the bottom they make you jump.
+- **Spinners, drums and discs:** each hit spends the blade's speed and kicks you back too. Give it a moment to spin up again.
+- **Flippers and forklifts:** the plate has to be under the other robot, so mount it low and drive in before you fire. A flipper launch also gets you credit for the landing. The forklift stays up while you hold the key.
 - **Wedges and spikes:** make rams from that side hit harder.
 - **Armor plates:** soak hits on their side.
 - **Damage:** a hit lands on the nearest part and the chassis (the control board) takes the rest. Parts break off when their health runs out. Chassis at zero means destroyed.
@@ -73,34 +77,42 @@ Your robots live in a library on the main menu. Pick one and hit **Open Bot Lab*
 
 The HUD lists your robot's own bindings in the bottom-right corner.
 
-## The arena
+## The arenas
 
-You win by destroying them, pushing them into the pit, or leaving them unable to move for 10 seconds (flipped, wheels gone, out of power in the air). If time runs out (3 minutes), the judges pick the robot with the most damage dealt plus remaining health.
+You win by destroying the others, getting them out of the arena, or leaving them unable to move for 10 seconds (flipped, wheels gone, out of power in the air). If time runs out (3 minutes), the judges pick the robot with the most damage dealt plus remaining health.
 
-**Hazards:**
-- The center pit opens at 0:45.
-- Four floor saws pop up on a cycle.
-- Two wall hammers slam the pads on the east and west walls.
-- Spike strips line the north and south walls.
-- A ceiling keeps flyers in the box.
+- **Scrapyard:** the center pit opens at 0:45. Four floor saws pop up on a cycle, two wall hammers slam the pads on the east and west walls, and spike strips line the north and south walls.
+- **Tabletop:** a small platform with no walls and no hazards. Shove them off the edge. Flyers get 4 seconds past the edge before they're out.
+- **King of the Hill:** hold the ramped platform in the middle, alone, for 45 seconds in total. If nobody gets there, the longest time on the hill wins. Floor saws in the corners.
+
+All three have a ceiling to keep flyers in. Online, the host picks the arena.
 
 ## How it's built
 
 ```
-shared/   parts.js (parts catalog, design format, placement math, stats, validation, templates)
-          sim.js (match simulation), ai.js (house bots), config.js (match rules)
-client/   index.html (UI), main.js (menus, game loop, input, HUD, netcode), lab.js (Bot Lab editor)
-          models.js (3D model for every part), render.js (arena, effects, camera), audio.js (synthesized sound)
+shared/   parts.js (parts catalog, chassis shapes, joints, placement math, stats, validation, templates)
+          sim.js (match simulation), ai.js (house bots), config.js (match rules, arenas), net.js (binary snapshots)
+client/   index.html (UI), main.js (menus, game loop, input, HUD, netcode), predict.js (online prediction)
+          lab.js (Bot Lab editor), models.js (3D model for every part), render.js (arenas, effects, camera), audio.js (synthesized sound)
 server/   server.js (static files + WebSocket rooms, authoritative 60 Hz sim, 30 Hz snapshots)
-test/     parts-test.js (templates: weight, overlaps), sim-test.js (drive/fly/hover checks + matches), net-test.js (two fake clients)
+test/     parts-test.js (templates, mirroring, chassis shapes), sim-test.js (driving, every jointed weapon, arena rules, matches)
+          net-test.js (snapshot round trips, prediction under lag, two clients against a real server)
 ```
 
+Run the tests with `npm test`. They start their own server on a free port.
+
 - **Shared placement math:** the lab, the physics and the 3D models all use `partFrame()` in `shared/parts.js` to turn "part X on face Y at (u, v)" into a position and rotation. What you see in the lab is exactly what collides in the arena.
-- **Physics:** each robot is one Rapier rigid body. The chassis and every part are attached to it as colliders with real mass, so the center of mass follows your build.
+- **Physics:** each robot is a Rapier rigid body with the chassis and every part attached as colliders with real mass, so the center of mass follows your build.
   - Wheels push wherever they touch the ground. Rotors push up at each rotor.
   - A gyro keeps flyers and hovercraft level.
-  - Weapon hits use reach zones in front of each weapon, with capped impulses so nothing launches into orbit.
-- **Netcode:** the server owns the simulation. Clients send inputs 30 times a second and draw everything about 110 ms behind the server, interpolating between snapshots. Designs are validated on the server (weight limit, part count, mount faces). There's no client-side prediction yet, so your own robot lags by your ping online. Offline has no lag.
+  - Spinners, drums, discs, hammers, hatchets, flippers and forklifts are separate bodies on motorized joints (`JOINTS` in `shared/parts.js`). Hits come from what they actually touch.
+  - Hammers and flippers push with their motors. A spinner hit hands the blade's momentum to the target and the same kick back to you, with a cap so nothing launches into orbit.
+  - Blades have more inertia than their weight suggests, and they pass through the floor and walls. Both are there to keep fights fun.
+  - Saws, crushers and lances still use reach zones.
+- **Netcode:** the server owns the simulation. Designs are validated there too (weight limit, part count, mount faces).
+  - **Prediction:** your own robot runs in a local copy of the sim, so it responds right away. Each snapshot says which of your inputs it includes; the client jumps to that state, replays the rest and blends out any difference. Only driving is predicted. Weapons, damage and self-righting wait for the server.
+  - **Everyone else** is drawn about 110 ms behind, interpolated between snapshots.
+  - **Snapshots** are packed binary, about a fifth of the size of the same data as JSON. If you change the layout in `shared/net.js`, bump `PROTOCOL` so old pages get told to reload.
 - **Graphics:**
   - PBR materials with an environment map, ACES tone mapping, shadows, MSAA and bloom.
   - Particles for sparks, smoke, flames, lightning arcs and debris, plus screen shake.
@@ -122,8 +134,6 @@ The machine suspends when nobody is connected and wakes in under a second. A sha
 
 ## Next steps
 
-1. **Client-side prediction** for your own robot online.
-2. **Real jointed weapons:** hammers, flippers and spinners on motorized joints instead of reach zones.
-3. **Free chassis shapes:** draw the outline on a grid like RA2 (wedge noses, angled sides).
-4. **More arenas:** tabletop (push them off the edge), King of the Hill.
-5. **Binary snapshots** instead of JSON.
+1. **Jointed saw arms, crushers and lances**, the last weapons on reach zones.
+2. **Weapon prediction** online, so firing feels as quick as driving.
+3. **Broken weapons that stay in the arena** as physical debris.
