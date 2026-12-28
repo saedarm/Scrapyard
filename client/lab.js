@@ -2,9 +2,9 @@
 // drag to move, R to rotate, Del to delete, Ctrl+Z to undo. Mirror mode places pairs.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { PARTS, CATEGORIES, CLASSES, ARMOR, KEYS, CHASSIS_LIMITS, faceInfo, partFrame, overlaps, mirrorOf, isSelfMirror, designStats, sanitizeDesign, chassisMass, partMass, partHp } from '../shared/parts.js';
+import { PARTS, CATEGORIES, CLASSES, ARMOR, KEYS, CHASSIS_LIMITS, faceInfo, clampToFace, outline, sanitizeShape, partFrame, overlaps, mirrorOf, isSelfMirror, designStats, sanitizeDesign, chassisMass, partMass, partHp } from '../shared/parts.js';
 import { COLORS } from '../shared/config.js';
-import { buildRobot, buildPart, placePart, animateRobot, demoState, makeMaterials } from './models.js';
+import { chassisGeometry, buildRobot, buildPart, placePart, animateRobot, demoState, makeMaterials } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -53,7 +53,7 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
     view.parts.forEach((pv, i) => pv.obj.traverse(o => { o.userData.part = i; }));
     holder.add(view.group);
     const ch = design.chassis;
-    pick = new THREE.Mesh(new THREE.BoxGeometry(ch.w, ch.h, ch.l), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    pick = new THREE.Mesh(chassisGeometry(ch, false), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
     pick.userData.chassis = true; view.group.add(pick);
     // sit the robot on the floor
     view.group.position.y = 0; view.group.updateMatrixWorld(true);
@@ -81,7 +81,8 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
     setRay(e);
     const hit = ray.intersectObject(pick, false)[0]; if (!hit) return null;
     const lp = view.group.worldToLocal(hit.point.clone()), n = hit.face.normal;
-    const ax = Math.abs(n.x) > 0.5 ? 'x' : Math.abs(n.y) > 0.5 ? 'y' : 'z';
+    // a sloped nose still counts as the front, so only truly flat surfaces are top or bottom
+    const ax = Math.abs(n.y) > 0.99 ? 'y' : Math.abs(n.x) > Math.abs(n.z) ? 'x' : 'z';
     const face = ax === 'x' ? (n.x > 0 ? 'left' : 'right') : ax === 'y' ? (n.y > 0 ? 'top' : 'bottom') : (n.z > 0 ? 'front' : 'back');
     let u, v;
     switch (face) { case 'front': u = lp.x; v = lp.y; break; case 'back': u = -lp.x; v = lp.y; break; case 'left': u = -lp.z; v = lp.y; break; case 'right': u = lp.z; v = lp.y; break; default: u = lp.x; v = lp.z; }
@@ -89,8 +90,7 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
   }
   function candidate(base, at) {
     const def = PARTS[base.t];
-    const f = faceInfo(design.chassis, at.face);
-    const c = { ...base, face: at.face, u: Math.max(-f.ur, Math.min(f.ur, at.u)), v: Math.max(-f.vr, Math.min(f.vr, at.v)) };
+    const [u, v] = clampToFace(design.chassis, at.face, at.u, at.v), c = { ...base, face: at.face, u, v };
     let why = '';
     if (!def.faces.includes(at.face)) why = `${def.name} mounts on: ${def.faces.join(', ')}`;
     return { c, why };
@@ -120,9 +120,10 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
   function showFaceGrid(face) {
     if (faceGrid) { faceGrid.parent?.remove(faceGrid); faceGrid = null; }
     if (!face) return;
-    const f = faceInfo(design.chassis, face), pts = [], step = 0.1;
-    for (let a = -f.ur; a <= f.ur + 1e-6; a += step) pts.push(f.at(a, -f.vr), f.at(a, f.vr));
-    for (let b = -f.vr; b <= f.vr + 1e-6; b += step) pts.push(f.at(-f.ur, b), f.at(f.ur, b));
+    const f = faceInfo(design.chassis, face), pts = [], step = 0.1, N = 16;
+    const line = (at) => { for (let i = 0; i < N; i++) for (const k of [i, i + 1]) pts.push(f.at(...clampToFace(design.chassis, face, ...at(k / N * 2 - 1)))); };
+    for (let a = -f.ur; a <= f.ur + 1e-6; a += step) line(k => [a, k * f.vr]);
+    for (let b = -f.vr; b <= f.vr + 1e-6; b += step) line(k => [k * f.ur, b]);
     const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0] + f.n[0] * 0.004, p[1] + f.n[1] * 0.004, p[2] + f.n[2] * 0.004)));
     faceGrid = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xf2b705, transparent: true, opacity: 0.5 }));
     view.group.add(faceGrid);
@@ -280,6 +281,8 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
     $('lClass').innerHTML = Object.entries(CLASSES).map(([k, c]) => `<div class="card ${k === design.cls ? 'sel' : ''}" data-cls="${k}">${c.name.replace('weight', '')}<small>${c.limit} kg</small></div>`).join('');
     $('lArmor').innerHTML = Object.entries(ARMOR).map(([k, a]) => `<div class="card ${k === ch.armor ? 'sel' : ''}" data-armor="${k}">${a.name}<small>${Math.round((1 - a.mult) * 100)}% less dmg</small></div>`).join('');
     for (const k of ['w', 'h', 'l']) { $('l' + k.toUpperCase()).value = ch[k]; $('l' + k.toUpperCase() + 'v').textContent = ch[k].toFixed(2) + ' m'; }
+    $('lNose').max = (ch.l * 0.5).toFixed(2); $('lNose').value = ch.nose || 0; $('lNosev').textContent = ch.nose ? ch.nose.toFixed(2) + ' m' : 'none';
+    drawOutline();
     $('lChassisInfo').textContent = `Chassis ${cm.mass} kg · ${cm.hp} hp`;
     $('lMirror').checked = mirror;
     // stats
@@ -326,6 +329,49 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
     el.addEventListener('input', () => { $('l' + k.toUpperCase() + 'v').textContent = (+el.value).toFixed(2) + ' m'; });
     el.addEventListener('change', () => commit({ ...design, chassis: { ...design.chassis, [k]: +el.value } }));
   }
+  $('lNose').addEventListener('input', () => { $('lNosev').textContent = +$('lNose').value ? (+$('lNose').value).toFixed(2) + ' m' : 'none'; });
+  $('lNose').addEventListener('change', () => commit({ ...design, chassis: { ...design.chassis, nose: +$('lNose').value } }));
+
+  // ---------- chassis outline editor ----------
+  // Top view, front up. You drag the right half; the left half mirrors it.
+  const SHAPES = {
+    Box: null,
+    Arrow: [[1, -1], [1, 0], [0.3, 1]],
+    Hex: [[0.55, -1], [1, 0], [0.55, 1]],
+    Taper: [[1, -1], [0.55, 1]],
+    Fantail: [[0.5, -1], [1, 0.5], [1, 1]],
+    Dart: [[0.6, -1], [1, -0.4], [0.05, 1]],
+  };
+  const BOX_SHAPE = [[1, -1], [1, 1]];
+  const svg = $('lOutline');
+  let shapeEdit = null; // { pts, i } while a corner is being dragged
+  const setShape = (shape) => commit({ ...design, chassis: { ...design.chassis, shape: shape || undefined } });
+  // drawing units: 1 m = 60, with the longer side of the biggest chassis just fitting
+  const toSvg = ([x, z]) => [x * design.chassis.w * 30, -z * design.chassis.l * 30];
+  const fromSvg = (e) => {
+    const m = svg.getScreenCTM().inverse(), x = m.a * e.clientX + m.e, y = m.d * e.clientY + m.f, g = 0.1; // snaps to a tenth of the size
+    return [Math.max(0, Math.min(1, snap(x / (design.chassis.w * 30), g))), Math.max(-1, Math.min(1, snap(-y / (design.chassis.l * 30), g)))];
+  };
+  function drawOutline() {
+    const half = shapeEdit ? shapeEdit.pts : design.chassis.shape || BOX_SHAPE, ch = { ...design.chassis, shape: half };
+    const poly = outline(ch).map(([x, z]) => `${x * 60},${-z * 60}`).join(' ');
+    let grid = '';
+    for (let i = -5; i <= 5; i++) { const a = i * ch.w * 6, b = i * ch.l * 6; grid += `<path d="M${a} ${-ch.l * 30}V${ch.l * 30}M${-ch.w * 30} ${b}H${ch.w * 30}"/>`; }
+    svg.innerHTML = `<g class="grid">${grid}</g><polygon points="${poly}"/><path class="mid" d="M0 -88V88"/>`
+      + half.map((p, i) => { const [x, y] = toSvg(p); return `<circle data-i="${i}" cx="${x}" cy="${y}" r="5.5"/>`; }).join('');
+    const cur = JSON.stringify(design.chassis.shape ?? null);
+    $('lShapes').innerHTML = Object.entries(SHAPES).map(([k, v]) => `<div class="card ${JSON.stringify(sanitizeShape(v) ?? null) === cur ? 'sel' : ''}" data-shape="${k}">${k}</div>`).join('');
+  }
+  svg.addEventListener('pointerdown', (e) => {
+    const pts = (design.chassis.shape || BOX_SHAPE).map(p => [...p]);
+    let i = e.target.dataset.i != null ? +e.target.dataset.i : -1;
+    if (i < 0) { if (pts.length >= 8) return; pts.push(fromSvg(e)); i = pts.length - 1; } // click anywhere else: new corner
+    shapeEdit = { pts, i }; svg.setPointerCapture(e.pointerId); drawOutline();
+  });
+  svg.addEventListener('pointermove', (e) => { if (shapeEdit) { shapeEdit.pts[shapeEdit.i] = fromSvg(e); drawOutline(); } });
+  svg.addEventListener('pointerup', () => { if (!shapeEdit) return; const s = sanitizeShape(shapeEdit.pts); shapeEdit = null; setShape(s); });
+  svg.addEventListener('pointercancel', () => { shapeEdit = null; drawOutline(); });
+  $('lShapes').addEventListener('click', (e) => { const c = e.target.closest('[data-shape]'); if (c) setShape(SHAPES[c.dataset.shape]); });
   $('lMirror').addEventListener('change', () => { mirror = $('lMirror').checked; });
   $('lUndo').onclick = doUndo; $('lRedo').onclick = doRedo;
   $('lTest').onclick = () => onTestDrive?.(design);
@@ -343,7 +389,7 @@ export function createLab({ canvas, onChange, onTestDrive, onDone }) {
     camera.position.set(orbit.target.x + orbit.r * Math.sin(orbit.phi) * Math.sin(orbit.theta), orbit.target.y + orbit.r * Math.cos(orbit.phi), orbit.target.z + orbit.r * Math.sin(orbit.phi) * Math.cos(orbit.theta));
     camera.lookAt(orbit.target);
     if (view && $('lAnimate').checked) animateRobot(view, demoState(design, now / 1000), dt);
-    else if (view) animateRobot(view, { pt: design.parts.map(() => 0), ty: 0, sp: 0 }, dt);
+    else if (view) animateRobot(view, { pt: design.parts.map(() => 0), ty: 0, sp: 0, demo: true }, dt);
     if (selBox) selBox.update();
     renderer.render(scene, camera);
   }

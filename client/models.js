@@ -2,7 +2,8 @@
 // partFrame() math the physics uses, so what you build is exactly what fights.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { PARTS, partFrame } from '../shared/parts.js';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { PARTS, jointOf, partFrame, chassisPoints, topOutline, isBox } from '../shared/parts.js';
 
 const ARMOR_COLOR = { aluminum: 0xb8bec6, titanium: 0x8a8f99, steel: 0x5b6068 };
 
@@ -37,7 +38,7 @@ export function sawGeometry(r, teeth) {
 }
 
 // Build one part in its canonical frame (+z = aim/out, +y = up; wheels: +x = out).
-// Returns { obj, spin?, spinAxis?, arm?, plate?, rod?, turret?, muzzle?, glowMat? }
+// Returns { obj, spin?, spinAxis?, hinge?, rod?, turret?, muzzle?, glowMat? }
 export function buildPart(p, M, face) {
   const d = PARTS[p.t], g = new THREE.Group(), v = { obj: g };
   switch (p.t) {
@@ -98,14 +99,19 @@ export function buildPart(p, M, face) {
     case 'spike': g.add(mesh(new THREE.ConeGeometry(0.09, 0.45, 8).rotateX(Math.PI / 2), M.blade, 0, 0, 0.225)); g.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 10).rotateX(Math.PI / 2), M.dark, 0, 0, 0.02)); break;
 
     case 'spinner': {
-      const top = face === 'top';
-      const spin = new THREE.Group(); spin.position.set(0, top ? 0.2 : 0.02, top ? 0 : 0.85); g.add(spin);
-      if (top) g.add(mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.2, 12), M.dark, 0, 0.1, 0));
-      else g.add(mesh(new THREE.BoxGeometry(0.35, 0.14, 0.8), M.dark, 0, 0, 0.4));
-      spin.add(mesh(new THREE.BoxGeometry(1.2, 0.1, 0.26), M.blade));
-      for (const s of [-1, 1]) spin.add(mesh(new THREE.BoxGeometry(0.18, 0.12, 0.32), M.red, s * 0.56, 0, 0));
+      const top = face === 'top', J = jointOf({ t: 'spinner', face });
+      const spin = new THREE.Group(); spin.position.set(...J.pivot); g.add(spin);
+      if (top) { // long bar with teeth hanging past the chassis
+        g.add(mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.24, 12), M.dark, 0, 0.12, 0));
+        spin.add(mesh(new THREE.BoxGeometry(2.24, 0.08, 0.24), M.blade));
+        for (const s of [-1, 1]) spin.add(mesh(new THREE.BoxGeometry(0.1, 0.44, 0.28), M.red, s * 1.1, -0.18, 0));
+      } else {
+        g.add(mesh(new THREE.BoxGeometry(0.35, 0.14, 0.8), M.dark, 0, 0, 0.4));
+        spin.add(mesh(new THREE.BoxGeometry(1.2, 0.1, 0.26), M.blade));
+        for (const s of [-1, 1]) spin.add(mesh(new THREE.BoxGeometry(0.18, 0.12, 0.32), M.red, s * 0.56, 0, 0));
+      }
       spin.add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.16, 12), M.armor));
-      v.spin = spin; v.spinAxis = 'y'; v.spinRate = 60; break;
+      v.spin = spin; v.spinAxis = 'y'; v.spinRate = J.vmax; break;
     }
     case 'drum': {
       for (const s of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.08, 0.2, 0.45), M.dark, s * 0.46, 0, 0.18));
@@ -120,7 +126,7 @@ export function buildPart(p, M, face) {
       spin.add(mesh(cylX(0.5, 0.09, 28), M.blade));
       for (let k = 0; k < 2; k++) { const a = k * Math.PI, t = mesh(new THREE.BoxGeometry(0.12, 0.16, 0.2), M.red, 0, Math.sin(a) * 0.52, Math.cos(a) * 0.52); t.rotation.x = -a; spin.add(t); }
       spin.add(mesh(cylX(0.1, 0.2, 10), M.red));
-      v.spin = spin; v.spinAxis = 'x'; v.spinRate = -45; break;
+      v.spin = spin; v.spinAxis = 'x'; v.spinRate = -42; break;
     }
     case 'saw': {
       g.add(mesh(new THREE.BoxGeometry(0.12, 0.12, 0.75), M.dark, 0, 0, 0.35));
@@ -133,14 +139,14 @@ export function buildPart(p, M, face) {
       arm.add(mesh(new THREE.BoxGeometry(0.1, 0.1, 1.0), M.dark, 0, 0, 0.5));
       if (p.t === 'hammer') { arm.add(mesh(new THREE.BoxGeometry(0.46, 0.34, 0.26), M.armor, 0, -0.1, 1.0)); const sp = mesh(new THREE.ConeGeometry(0.09, 0.28, 8), M.blade, 0, -0.38, 1.0); sp.rotation.x = Math.PI; arm.add(sp); }
       else { const s = new THREE.Shape(); s.moveTo(0, 0.1); s.lineTo(0.38, 0.24); s.quadraticCurveTo(0.46, 0, 0.38, -0.24); s.lineTo(0, -0.1); const ax = mesh(new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: false }).translate(0, 0, -0.02), M.blade, 0, -0.04, 0.96); ax.rotation.set(Math.PI / 2, Math.PI / 2, 0); arm.add(ax); }
-      v.arm = arm; break;
+      v.hinge = arm; break;
     }
     case 'flipper': case 'lifter': {
       const plate = new THREE.Group(); g.add(plate);
       g.add(mesh(new THREE.BoxGeometry(0.5, 0.14, 0.12), M.dark, 0, 0.02, 0.04));
-      if (p.t === 'flipper') { const pl = mesh(new THREE.BoxGeometry(1.0, 0.05, 0.9), M.armor, 0, 0, 0.45); pl.rotation.x = 0.08; plate.add(pl); plate.add(mesh(new THREE.BoxGeometry(1.0, 0.04, 0.1), M.paint, 0, -0.03, 0.9)); }
+      if (p.t === 'flipper') { const pl = mesh(new THREE.BoxGeometry(1.0, 0.05, 0.9), M.armor, 0, 0, 0.45); plate.add(pl); plate.add(mesh(new THREE.BoxGeometry(1.0, 0.04, 0.1), M.paint, 0, 0, 0.9)); }
       else for (const s of [-1, 1]) { plate.add(mesh(new THREE.BoxGeometry(0.14, 0.06, 1.05), M.armor, s * 0.3, 0, 0.53)); plate.add(mesh(new THREE.BoxGeometry(0.14, 0.04, 0.12), M.red, s * 0.3, -0.02, 1.04)); }
-      v.plate = plate; break;
+      v.hinge = plate; break;
     }
     case 'crusher': {
       g.add(mesh(new THREE.BoxGeometry(0.4, 0.07, 0.9), M.armor, 0, -0.16, 0.45));
@@ -212,17 +218,38 @@ export function placePart(view, ch, p) {
   return fr;
 }
 
+// The chassis solid. Boxes get rounded edges, drawn shapes use the same hull as the physics.
+export function chassisGeometry(ch, rounded = true) {
+  if (isBox(ch)) return rounded ? new RoundedBoxGeometry(ch.w, ch.h, ch.l, 3, Math.min(0.08, ch.h * 0.2)) : new THREE.BoxGeometry(ch.w, ch.h, ch.l);
+  return new ConvexGeometry(chassisPoints(ch).map(p => new THREE.Vector3(...p)));
+}
+function deckGeometry(ch) {
+  if (isBox(ch)) return new RoundedBoxGeometry(ch.w * 0.84, 0.05, ch.l * 0.84, 2, 0.02);
+  const o = topOutline(ch), cz = o.reduce((a, p) => a + p[1], 0) / o.length;
+  const pts = o.flatMap(([x, z]) => [-0.025, 0.025].map(y => new THREE.Vector3(x * 0.84, y, cz + (z - cz) * 0.84)));
+  return new ConvexGeometry(pts);
+}
+
 // Whole robot. Returns a view with group, parts[], paint material, etc.
 export function buildRobot(design) {
   const M = makeMaterials(design), ch = design.chassis;
   const group = new THREE.Group();
-  const chassis = new THREE.Mesh(new RoundedBoxGeometry(ch.w, ch.h, ch.l, 3, Math.min(0.08, ch.h * 0.2)), M.paint);
+  const chassis = new THREE.Mesh(chassisGeometry(ch), M.paint);
   chassis.castShadow = chassis.receiveShadow = true; group.add(chassis);
-  const top = new THREE.Mesh(new RoundedBoxGeometry(ch.w * 0.84, 0.05, ch.l * 0.84, 2, 0.02), M.armor);
+  const top = new THREE.Mesh(deckGeometry(ch), M.armor);
   top.position.y = ch.h / 2 + 0.005; top.receiveShadow = true; group.add(top);
-  const led = new THREE.Mesh(new THREE.BoxGeometry(ch.w * 0.4, 0.04, 0.02), M.glow); led.position.set(0, ch.h * 0.25, ch.l / 2 + 0.005); group.add(led);
+  const led = new THREE.Mesh(new THREE.BoxGeometry(ch.w * 0.4, 0.04, 0.02), M.glow); led.position.set(0, ch.h * 0.25, ch.l / 2 + 0.005); if (isBox(ch)) group.add(led);
+  let floor = -ch.h / 2;
   const parts = design.parts.map((p) => {
-    const view = buildPart(p, M, p.face); placePart(view, ch, p); group.add(view.obj); return view;
+    const view = buildPart(p, M, p.face), fr = placePart(view, ch, p); group.add(view.obj);
+    if (PARTS[p.t].cat === 'drive') floor = Math.min(floor, fr.lo[1]);
+    return view;
+  });
+  // flippers rest with their nose on the floor; in the lab and showroom there's no physics to put it there
+  design.parts.forEach((p, i) => {
+    const J = jointOf(p); if (J?.kind !== 'hinge') return;
+    const pv = parts[i]; pv.J = J; pv.parked = J.plate ? Math.min(J.rest, Math.asin(Math.max(0, Math.min(1, (pv.obj.position.y - floor) / (J.plate[1] * p.s))))) : J.rest;
+    pv.hinge.rotation.x = pv.parked;
   });
   return { group, chassis, parts, paint: M.paint, materials: M, color: M.color.getHex(), design, hitFlash: 0, maxHp: 1 };
 }
@@ -238,8 +265,7 @@ export function animateRobot(view, b, dt) {
     else if (pv.spin) pv.spin.rotation[pv.spinAxis] += dt * pv.spinRate * Math.max(a, 0);
     if (pv.blur) pv.blur.material.opacity = Math.min(0.35, a * 0.4);
     if (pv.spin && pv.blur) pv.spin.rotation.y += dt * 50 * a;
-    if (pv.arm) { const th = a > 0.5 ? (1 - a) * 2 * 1.75 : a * 2 * 1.75; pv.arm.rotation.x = -1.2 + th; }
-    if (pv.plate) pv.plate.rotation.x = -a * (view.design.parts[i].t === 'lifter' ? 0.7 : 1.1);
+    if (pv.hinge) { const r = b.demo ? pv.parked : pv.J.rest; pv.hinge.rotation.x = r + (pv.J.fire - r) * a; }
     if (pv.jaw) pv.jaw.rotation.x = -0.5 + a * 0.75;
     if (pv.rod) pv.rod.position.z = 0.25 + a * 1.3;
     if (pv.turret) pv.turret.rotation.y = (b.ty || 0) - pv.yaw;
@@ -263,7 +289,7 @@ export function demoState(design, t) {
     switch (p.t) {
       case 'spinner': case 'drum': case 'disc': case 'saw': case 'flail': return 0.6;
       case 'rotor': return 1;
-      case 'hammer': case 'axe': return (t / 1.5) % 1;
+      case 'hammer': case 'axe': { const k = (t / 1.5) % 1; return k < 0.15 ? k / 0.15 : k < 0.3 ? 1 : Math.max(0, 1 - (k - 0.3) / 0.35); }
       case 'flipper': case 'lifter': case 'crusher': return pulse;
       case 'lance': return pulse > 0.9 ? 1 : 0;
       case 'flame': case 'magnet': case 'thruster': return on;
@@ -271,5 +297,5 @@ export function demoState(design, t) {
       default: return 0;
     }
   });
-  return { pt, ty: Math.sin(t * 0.8) * 1.2, sp: 0 };
+  return { pt, ty: Math.sin(t * 0.8) * 1.2, sp: 0, demo: true };
 }
